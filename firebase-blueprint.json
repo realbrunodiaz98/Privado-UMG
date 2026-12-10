@@ -1,0 +1,228 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Root workspace document for an authenticated Mechanical Engineering student, acting as the Master Gate for all private study and job-search subcollections.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the workspace owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Optional short display name for the header.",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the workspace was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the workspace was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "StudySession": {
+      "title": "StudySession",
+      "description": "An individual numbered Mechanical Engineering private-exam study session (session #1, #2, #3...) for a given date.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "description": "Local calendar date in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "sessionNumber": {
+          "type": "integer",
+          "description": "Sequential session index for the day (1 to 20)."
+        },
+        "area": {
+          "type": "string",
+          "description": "One of the three Mechanical Engineering private exam areas.",
+          "enum": [
+            "Diseño Mecánico",
+            "Conservación de Energía",
+            "Procesos de Fabricación"
+          ],
+          "maxLength": 40
+        },
+        "course": {
+          "type": "string",
+          "description": "Specific course or reference book studied within the area.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "topics": {
+          "type": "string",
+          "description": "Chapters and topics covered during the session.",
+          "maxLength": 400
+        },
+        "studyHours": {
+          "type": "number",
+          "description": "Effective hours studied (0 to 24)."
+        },
+        "soloExercises": {
+          "type": "integer",
+          "description": "Exercises solved independently without book or AI help (0 to 500)."
+        },
+        "guidedExercises": {
+          "type": "integer",
+          "description": "Exercises solved with book or AI guidance (0 to 500)."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Obstacles, reflections, or follow-up notes.",
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of document creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "uid",
+        "date",
+        "sessionNumber",
+        "area",
+        "course",
+        "topics",
+        "studyHours",
+        "soloExercises",
+        "guidedExercises",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "JobSearchLog": {
+      "title": "JobSearchLog",
+      "description": "An independent remote job-search session recording hours invested, applications submitted, and follow-up notes.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "description": "Local calendar date in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "jobSearchHours": {
+          "type": "number",
+          "description": "Hours spent on remote job searching (0 to 24)."
+        },
+        "jobApplications": {
+          "type": "integer",
+          "description": "Number of job applications submitted (0 to 500)."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Companies applied to, CV/portfolio tweaks, or recruiter follow-ups.",
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of document creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "uid",
+        "date",
+        "jobSearchHours",
+        "jobApplications",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CustomCourse": {
+      "title": "CustomCourse",
+      "description": "User-defined custom course name associated with one of the three Mechanical Engineering exam areas.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "area": {
+          "type": "string",
+          "description": "Exam area the custom course belongs to.",
+          "enum": [
+            "Diseño Mecánico",
+            "Conservación de Energía",
+            "Procesos de Fabricación"
+          ],
+          "maxLength": 40
+        },
+        "name": {
+          "type": "string",
+          "description": "Custom course or textbook name.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        }
+      },
+      "required": ["uid", "area", "name", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private root workspace document for each authenticated user."
+    },
+    "/users/{userId}/studySessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/StudySession" },
+      "description": "Private study sessions owned by {userId}."
+    },
+    "/users/{userId}/jobLogs/{jobLogId}": {
+      "schema": { "$ref": "#/entities/JobSearchLog" },
+      "description": "Private remote job search records owned by {userId}."
+    },
+    "/users/{userId}/customCourses/{courseId}": {
+      "schema": { "$ref": "#/entities/CustomCourse" },
+      "description": "Private custom courses saved by {userId} per exam area."
+    }
+  }
+}

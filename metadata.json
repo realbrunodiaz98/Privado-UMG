@@ -1,0 +1,6 @@
+{
+  "name": "Bitácora Privado IM — Seguimiento de Estudio y Empleo",
+  "description": "Aplicación interactiva de seguimiento diario y analítica para el examen privado de Ingeniería Mecánica (Diseño Mecánico, Conservación de Energía y Procesos de Fabricación) y búsqueda de empleo remoto.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

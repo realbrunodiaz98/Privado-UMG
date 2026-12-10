@@ -1,0 +1,316 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny all paths unless explicitly matched below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Hardened Primitives
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidExamArea(area) {
+      return area is string
+        && area.size() >= 1
+        && area.size() <= 40
+        && area in [
+          'Diseño Mecánico',
+          'Conservación de Energía',
+          'Procesos de Fabricación'
+        ];
+    }
+
+    function isValidIsoDate(dateStr) {
+      return dateStr is string
+        && dateStr.size() == 10
+        && dateStr.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    // Master Gate: Verifies parent workspace exists (supports atomic batch bootstrap via existsAfter)
+    function hasParentWorkspace(userId) {
+      return existsAfter(/databases/$(database)/documents/users/$(userId))
+        && getAfter(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+    }
+
+    function parentWorkspaceExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId))
+        && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudySession(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'date',
+          'sessionNumber',
+          'area',
+          'course',
+          'topics',
+          'studyHours',
+          'soloExercises',
+          'guidedExercises',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'date',
+          'sessionNumber',
+          'area',
+          'course',
+          'topics',
+          'studyHours',
+          'soloExercises',
+          'guidedExercises',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && isValidIsoDate(data.date)
+        && data.sessionNumber is int
+        && data.sessionNumber >= 1
+        && data.sessionNumber <= 20
+        && isValidExamArea(data.area)
+        && data.course is string
+        && data.course.size() >= 1
+        && data.course.size() <= 160
+        && data.topics is string
+        && data.topics.size() <= 400
+        && data.studyHours is number
+        && data.studyHours >= 0
+        && data.studyHours <= 24
+        && data.soloExercises is int
+        && data.soloExercises >= 0
+        && data.soloExercises <= 500
+        && data.guidedExercises is int
+        && data.guidedExercises >= 0
+        && data.guidedExercises <= 500
+        && data.notes is string
+        && data.notes.size() <= 2000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJobLog(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'date',
+          'jobSearchHours',
+          'jobApplications',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'date',
+          'jobSearchHours',
+          'jobApplications',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && isValidIsoDate(data.date)
+        && data.jobSearchHours is number
+        && data.jobSearchHours >= 0
+        && data.jobSearchHours <= 24
+        && data.jobApplications is int
+        && data.jobApplications >= 0
+        && data.jobApplications <= 500
+        && data.notes is string
+        && data.notes.size() <= 2000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomCourse(data, userId) {
+      return data.keys().hasAll(['uid', 'area', 'name', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'area', 'name', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && isValidExamArea(data.area)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    match /users/{userId} {
+      allow get: if isVerifiedOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+
+      allow delete: if false;
+
+      match /studySessions/{sessionId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(sessionId)
+          && existing().uid == request.auth.uid
+          && parentWorkspaceExists(userId);
+
+        allow list: if isVerifiedOwner(userId)
+          && resource.data.uid == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(sessionId)
+          && isValidStudySession(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentWorkspace(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(sessionId)
+          && isValidStudySession(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'date',
+            'sessionNumber',
+            'area',
+            'course',
+            'topics',
+            'studyHours',
+            'soloExercises',
+            'guidedExercises',
+            'notes',
+            'updatedAt'
+          ])
+          && parentWorkspaceExists(userId);
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(sessionId)
+          && existing().uid == request.auth.uid
+          && parentWorkspaceExists(userId);
+      }
+
+      match /jobLogs/{jobLogId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(jobLogId)
+          && existing().uid == request.auth.uid
+          && parentWorkspaceExists(userId);
+
+        allow list: if isVerifiedOwner(userId)
+          && resource.data.uid == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(jobLogId)
+          && isValidJobLog(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentWorkspace(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(jobLogId)
+          && isValidJobLog(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'date',
+            'jobSearchHours',
+            'jobApplications',
+            'notes',
+            'updatedAt'
+          ])
+          && parentWorkspaceExists(userId);
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(jobLogId)
+          && existing().uid == request.auth.uid
+          && parentWorkspaceExists(userId);
+      }
+
+      match /customCourses/{courseId} {
+        allow get: if isVerifiedOwner(userId)
+          && isValidId(courseId)
+          && existing().uid == request.auth.uid
+          && parentWorkspaceExists(userId);
+
+        allow list: if isVerifiedOwner(userId)
+          && resource.data.uid == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(courseId)
+          && isValidCustomCourse(incoming(), userId)
+          && incoming().createdAt == request.time
+          && hasParentWorkspace(userId);
+
+        allow update: if false;
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(courseId)
+          && existing().uid == request.auth.uid
+          && parentWorkspaceExists(userId);
+      }
+    }
+  }
+}
