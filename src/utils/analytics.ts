@@ -199,8 +199,6 @@ export function calculateWeeklyPlan(
 
   const expectedStudyToDate = (WEEKLY_STUDY_GOAL_HOURS / 7) * dayOfWeekIndex;
   const expectedJobToDate = (WEEKLY_JOB_GOAL_HOURS / 7) * dayOfWeekIndex;
-  const expectedCombined = expectedStudyToDate + expectedJobToDate;
-  const actualCombined = weekStudyHours + weekJobHours;
 
   const studyRemaining = Math.max(0, WEEKLY_STUDY_GOAL_HOURS - weekStudyHours);
   const jobRemaining = Math.max(0, WEEKLY_JOB_GOAL_HOURS - weekJobHours);
@@ -208,27 +206,22 @@ export function calculateWeeklyPlan(
   const dailyJobNeeded = jobRemaining / daysRemainingIncludingToday;
 
   let status: PlanStatusLevel = 'Sin registros';
-  let statusDetail = 'Registra tu primera sesión semanal para evaluar el ritmo.';
+  let statusDetail = 'Registra tu primera sesión de estudio semanal para evaluar el ritmo.';
 
-  if (weekEntryCount > 0 || studySessions.length > 0 || jobLogs.length > 0) {
+  if (studySessions.length > 0) {
     const studyRatio = expectedStudyToDate > 0 ? weekStudyHours / expectedStudyToDate : 0;
-    const jobRatio = expectedJobToDate > 0 ? weekJobHours / expectedJobToDate : 0;
-    const combinedRatio = expectedCombined > 0 ? actualCombined / expectedCombined : 0;
 
-    if (
-      (weekStudyHours >= WEEKLY_STUDY_GOAL_HOURS && weekJobHours >= WEEKLY_JOB_GOAL_HOURS) ||
-      (combinedRatio >= 1.08 && studyRatio >= 1.0 && jobRatio >= 0.85)
-    ) {
+    if (weekStudyHours >= WEEKLY_STUDY_GOAL_HOURS || studyRatio >= 1.08) {
       status = 'Adelantado';
-      const aheadHours = Math.max(0, actualCombined - expectedCombined);
-      statusDetail = `Superas el ritmo esperado al día ${dayOfWeekIndex}/7 por +${aheadHours.toFixed(1)} h acumuladas.`;
-    } else if (combinedRatio >= 0.85 && studyRatio >= 0.8) {
+      const aheadHours = Math.max(0, weekStudyHours - expectedStudyToDate);
+      statusDetail = `Superas el ritmo esperado al día ${dayOfWeekIndex}/7 por +${aheadHours.toFixed(1)} h de estudio.`;
+    } else if (studyRatio >= 0.85) {
       status = 'A tiempo';
-      statusDetail = `Ritmo sólido al día ${dayOfWeekIndex}/7. Te faltan ${studyRemaining.toFixed(1)} h de estudio y ${jobRemaining.toFixed(1)} h de empleo.`;
+      statusDetail = `Ritmo sólido al día ${dayOfWeekIndex}/7. Te faltan ${studyRemaining.toFixed(1)} h para completar la meta semanal de ${WEEKLY_STUDY_GOAL_HOURS} h.`;
     } else {
       status = 'Atrasado';
-      const deficit = Math.max(0, expectedCombined - actualCombined);
-      statusDetail = `Déficit de ${deficit.toFixed(1)} h respecto al ritmo del día ${dayOfWeekIndex}/7. Requieres ${dailyStudyNeeded.toFixed(1)} h/día de estudio.`;
+      const deficit = Math.max(0, expectedStudyToDate - weekStudyHours);
+      statusDetail = `Déficit de ${deficit.toFixed(1)} h respecto al ritmo del día ${dayOfWeekIndex}/7. Requieres ${dailyStudyNeeded.toFixed(1)} h/día para cerrar la semana en ${WEEKLY_STUDY_GOAL_HOURS} h.`;
     }
   }
 

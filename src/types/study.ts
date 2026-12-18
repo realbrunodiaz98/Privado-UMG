@@ -1,11 +1,11 @@
 export type StudyArea =
   | 'Diseño Mecánico'
-  | 'Conservación de Energía'
+  | 'Conversión de Energía'
   | 'Procesos de Fabricación';
 
 export const STUDY_AREAS: readonly StudyArea[] = [
   'Diseño Mecánico',
-  'Conservación de Energía',
+  'Conversión de Energía',
   'Procesos de Fabricación',
 ] as const;
 
@@ -26,7 +26,7 @@ export const AREA_META: Record<
     barClass: 'bg-sky-400',
     textClass: 'text-sky-400',
   },
-  'Conservación de Energía': {
+  'Conversión de Energía': {
     shortLabel: 'Energía',
     referenceBook: 'Çengel · Fluidos · Transferencia de Calor',
     accentHex: '#F59E0B',
@@ -51,7 +51,7 @@ export const DEFAULT_COURSES_BY_AREA: Record<StudyArea, string[]> = {
     'Estática y Dinámica de Mecanismos',
     'Vibraciones Mecánicas',
   ],
-  'Conservación de Energía': [
+  'Conversión de Energía': [
     'Termodinámica (Çengel & Boles)',
     'Mecánica de Fluidos (White / Mott)',
     'Transferencia de Calor (Incropera / Çengel)',
@@ -69,7 +69,7 @@ export const DEFAULT_COURSES_BY_AREA: Record<StudyArea, string[]> = {
   ],
 };
 
-export const WEEKLY_STUDY_GOAL_HOURS = 24;
+export const WEEKLY_STUDY_GOAL_HOURS = 40;
 export const WEEKLY_JOB_GOAL_HOURS = 10;
 
 export interface StudySessionEntry {

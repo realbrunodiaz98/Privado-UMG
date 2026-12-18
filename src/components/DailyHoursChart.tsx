@@ -1,12 +1,12 @@
 import React, { useEffect, useRef } from 'react';
 import Chart, { Plugin } from 'chart.js/auto';
-import { DailySeriesPoint } from '../types/study';
+import { DailySeriesPoint, WEEKLY_STUDY_GOAL_HOURS } from '../types/study';
 
 interface DailyHoursChartProps {
   series: DailySeriesPoint[];
 }
 
-const DAILY_STUDY_PACE = 24 / 7; // ~3.43 h/day to hit 24h/week
+const DAILY_STUDY_PACE = WEEKLY_STUDY_GOAL_HOURS / 7; // ~5.71 h/day to hit 40h/week
 
 const paceReferenceLinePlugin: Plugin<'bar'> = {
   id: 'paceReferenceLine',
@@ -31,7 +31,11 @@ const paceReferenceLinePlugin: Plugin<'bar'> = {
     ctx.fillStyle = '#94A3B8';
     ctx.font = '500 10px "JetBrains Mono", monospace';
     ctx.textAlign = 'right';
-    ctx.fillText('Ritmo 24h/sem (3.4h/d)', chartArea.right - 2, yPos - 5);
+    ctx.fillText(
+      `Ritmo ${WEEKLY_STUDY_GOAL_HOURS}h/sem (${DAILY_STUDY_PACE.toFixed(1)}h/d)`,
+      chartArea.right - 2,
+      yPos - 5
+    );
     ctx.restore();
   },
 };
@@ -49,10 +53,7 @@ export const DailyHoursChart: React.FC<DailyHoursChartProps> = ({ series }) => {
       chartRef.current = null;
     }
 
-    const maxVal = Math.max(
-      4.5,
-      ...series.map((p) => Math.max(p.studyHours, p.jobSearchHours))
-    );
+    const maxVal = Math.max(6.5, ...series.map((p) => p.studyHours));
 
     chartRef.current = new Chart(canvas, {
       type: 'bar',
@@ -65,15 +66,7 @@ export const DailyHoursChart: React.FC<DailyHoursChartProps> = ({ series }) => {
             backgroundColor: '#38BDF8',
             hoverBackgroundColor: '#7DD3FC',
             borderRadius: 4,
-            maxBarThickness: 24,
-          },
-          {
-            label: 'Búsqueda empleo (h)',
-            data: series.map((p) => p.jobSearchHours),
-            backgroundColor: '#F59E0B',
-            hoverBackgroundColor: '#FBBF24',
-            borderRadius: 4,
-            maxBarThickness: 24,
+            maxBarThickness: 28,
           },
         ],
       },
@@ -86,20 +79,7 @@ export const DailyHoursChart: React.FC<DailyHoursChartProps> = ({ series }) => {
         },
         plugins: {
           legend: {
-            position: 'top',
-            align: 'end',
-            labels: {
-              color: '#CBD5E1',
-              boxWidth: 10,
-              boxHeight: 10,
-              usePointStyle: true,
-              pointStyle: 'rectRounded',
-              padding: 16,
-              font: {
-                family: '"Public Sans", system-ui, sans-serif',
-                size: 12,
-              },
-            },
+            display: false,
           },
           tooltip: {
             backgroundColor: '#0F172A',
@@ -123,17 +103,13 @@ export const DailyHoursChart: React.FC<DailyHoursChartProps> = ({ series }) => {
                 if (idx === undefined) return '';
                 const point = series[idx];
                 if (!point) return '';
-                const lines: string[] = [];
-                if (point.applications > 0) {
-                  lines.push(`Aplicaciones: ${point.applications}`);
-                }
                 const exTotal = point.soloExercises + point.guidedExercises;
                 if (exTotal > 0) {
-                  lines.push(
-                    `Ejercicios: ${point.soloExercises} propios / ${point.guidedExercises} ayuda`
-                  );
+                  return [
+                    `Ejercicios: ${point.soloExercises} propios / ${point.guidedExercises} ayuda`,
+                  ];
                 }
-                return lines;
+                return '';
               },
             },
           },
@@ -190,7 +166,7 @@ export const DailyHoursChart: React.FC<DailyHoursChartProps> = ({ series }) => {
 
   return (
     <div className="relative h-64 w-full">
-      <canvas ref={canvasRef} aria-label="Gráfica de barras de horas estudiadas y empleo por día" />
+      <canvas ref={canvasRef} aria-label="Gráfica de barras de horas estudiadas por día" />
     </div>
   );
 };

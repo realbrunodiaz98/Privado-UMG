@@ -58,7 +58,7 @@
           "description": "One of the three Mechanical Engineering private exam areas.",
           "enum": [
             "Diseño Mecánico",
-            "Conservación de Energía",
+            "Conversión de Energía",
             "Procesos de Fabricación"
           ],
           "maxLength": 40
@@ -187,7 +187,7 @@
           "description": "Exam area the custom course belongs to.",
           "enum": [
             "Diseño Mecánico",
-            "Conservación de Energía",
+            "Conversión de Energía",
             "Procesos de Fabricación"
           ],
           "maxLength": 40

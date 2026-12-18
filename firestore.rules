@@ -45,7 +45,7 @@ service cloud.firestore {
         && area.size() <= 40
         && area in [
           'Diseño Mecánico',
-          'Conservación de Energía',
+          'Conversión de Energía',
           'Procesos de Fabricación'
         ];
     }

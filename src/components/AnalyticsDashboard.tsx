@@ -1,10 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Briefcase, Plus, Trash2 } from 'lucide-react';
 import {
   AREA_META,
   AreaDiagnostic,
   CourseDiagnostic,
-  JobSearchEntry,
   PlanStatusLevel,
   StreakMetrics,
   StudySessionEntry,
@@ -15,13 +14,13 @@ import { DailyHoursChart } from './DailyHoursChart';
 
 interface AnalyticsDashboardProps {
   studySessions: StudySessionEntry[];
-  jobLogs: JobSearchEntry[];
   streak: StreakMetrics;
   weeklyPlan: WeeklyPlanMetrics;
   areaDiagnostics: AreaDiagnostic[];
   courseDiagnostics: CourseDiagnostic[];
   hasDemoData: boolean;
   onGoToStudyLog: () => void;
+  onGoToJobLog: () => void;
   onLoadSampleData: () => void;
   onClearDemoData: () => void;
 }
@@ -39,24 +38,15 @@ function getPlanStatusColor(status: PlanStatusLevel): string {
   }
 }
 
-interface CombinedNoteItem {
-  id: string;
-  date: string;
-  label: string;
-  labelClass: string;
-  meta: string;
-  notes: string;
-}
-
 export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   studySessions,
-  jobLogs,
   streak,
   weeklyPlan,
   areaDiagnostics,
   courseDiagnostics,
   hasDemoData,
   onGoToStudyLog,
+  onGoToJobLog,
   onLoadSampleData,
   onClearDemoData,
 }) => {
@@ -64,60 +54,36 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   const [diagnosticView, setDiagnosticView] = useState<'area' | 'course'>('area');
 
   const dailySeries = useMemo(
-    () => buildDailySeries(studySessions, jobLogs, chartRange),
-    [studySessions, jobLogs, chartRange]
+    () => buildDailySeries(studySessions, [], chartRange),
+    [studySessions, chartRange]
   );
 
   const totals = useMemo(() => {
     const studyHours = studySessions.reduce((acc, s) => acc + (Number(s.studyHours) || 0), 0);
-    const jobHours = jobLogs.reduce((acc, j) => acc + (Number(j.jobSearchHours) || 0), 0);
-    const applications = jobLogs.reduce((acc, j) => acc + (Number(j.jobApplications) || 0), 0);
-    return { studyHours, jobHours, applications };
-  }, [studySessions, jobLogs]);
+    const solo = studySessions.reduce((acc, s) => acc + (Number(s.soloExercises) || 0), 0);
+    const guided = studySessions.reduce(
+      (acc, s) => acc + (Number(s.guidedExercises) || 0),
+      0
+    );
+    const totalEx = solo + guided;
+    const autonomyPct = totalEx > 0 ? Math.round((solo / totalEx) * 100) : null;
+    return { studyHours, solo, guided, totalEx, autonomyPct };
+  }, [studySessions]);
 
-  const recentNotes = useMemo<CombinedNoteItem[]>(() => {
-    const studyNotes: CombinedNoteItem[] = studySessions
+  const recentStudyNotes = useMemo(() => {
+    return [...studySessions]
       .filter((s) => s.notes.trim().length > 0)
-      .map((s) => ({
-        id: s.id,
-        date: s.date,
-        label: AREA_META[s.area].shortLabel,
-        labelClass: AREA_META[s.area].textClass,
-        meta: `Sesión #${s.sessionNumber}`,
-        notes: s.notes,
-      }));
-
-    const jobNotes: CombinedNoteItem[] = jobLogs
-      .filter((j) => j.notes.trim().length > 0)
-      .map((j) => ({
-        id: j.id,
-        date: j.date,
-        label: 'Empleo remoto',
-        labelClass: 'text-amber-400',
-        meta: `${j.jobApplications} apl.`,
-        notes: j.notes,
-      }));
-
-    return [...studyNotes, ...jobNotes]
-      .sort((a, b) => b.date.localeCompare(a.date))
+      .sort((a, b) => b.date.localeCompare(a.date) || b.sessionNumber - a.sessionNumber)
       .slice(0, 6);
-  }, [studySessions, jobLogs]);
+  }, [studySessions]);
 
   const studyGoalPct = Math.min(
     100,
     Math.round((weeklyPlan.weekStudyHours / weeklyPlan.studyGoalHours) * 100)
   );
-  const jobGoalPct = Math.min(
-    100,
-    Math.round((weeklyPlan.weekJobHours / weeklyPlan.jobGoalHours) * 100)
-  );
   const expectedStudyPct = Math.min(
     100,
     Math.round((weeklyPlan.expectedStudyToDate / weeklyPlan.studyGoalHours) * 100)
-  );
-  const expectedJobPct = Math.min(
-    100,
-    Math.round((weeklyPlan.expectedJobToDate / weeklyPlan.jobGoalHours) * 100)
   );
 
   const strengthsCount = areaDiagnostics.filter(
@@ -127,7 +93,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
     (a) => a.classification === 'Debilidad'
   ).length;
 
-  const isEmpty = studySessions.length === 0 && jobLogs.length === 0;
+  const isEmpty = studySessions.length === 0;
 
   return (
     <div className="space-y-6">
@@ -139,9 +105,9 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
               Inicia tu bitácora del examen privado de Ingeniería Mecánica
             </h2>
             <p className="text-sm text-slate-400 mt-1">
-              Registra tus sesiones diarias de estudio (sesión 1, 2 o 3) y tus bloques de
-              búsqueda de empleo remoto por separado para activar tu racha, ritmo semanal
-              (24 h estudio / 10 h empleo) y detector de cuellos de botella.
+              Registra tus sesiones diarias de estudio (sesión 1, 2 o 3) para activar tu racha,
+              evaluar tu ritmo hacia la meta semanal de {weeklyPlan.studyGoalHours} h y detectar fortalezas o cuellos de
+              botella en las tres áreas del examen.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -167,8 +133,8 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
       {hasDemoData && (
         <div className="bg-[#111827] border border-slate-800 rounded-xl px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-300">
           <span>
-            Estás visualizando una semana de ejemplo con sesiones separadas de estudio y empleo.
-            Puedes limpiarla cuando inicies tus registros reales.
+            Estás visualizando una semana de ejemplo precargada. Puedes limpiarla cuando
+            inicies tus sesiones reales.
           </span>
           <button
             type="button"
@@ -181,9 +147,9 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         </div>
       )}
 
-      {/* 4-Column KPI Strip */}
+      {/* 4-Column Study-Only KPI Strip */}
       <section
-        aria-label="Indicadores principales"
+        aria-label="Indicadores principales de estudio"
         className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
       >
         <div className="bg-[#111827] border border-slate-800 rounded-xl p-5">
@@ -220,8 +186,8 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             {weeklyPlan.status}
           </div>
           <div className="mt-2 text-xs text-slate-400 font-mono-tabular">
-            {weeklyPlan.weekStudyHours.toFixed(1)}/24 h estudio ·{' '}
-            {weeklyPlan.weekJobHours.toFixed(1)}/10 h empleo
+            {weeklyPlan.weekStudyHours.toFixed(1)} / {weeklyPlan.studyGoalHours} h esta semana (
+            {studyGoalPct}%)
           </div>
         </div>
 
@@ -240,17 +206,25 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         </div>
 
         <div className="bg-[#111827] border border-slate-800 rounded-xl p-5">
-          <div className="text-xs font-medium text-slate-400">
-            Aplicaciones enviadas esta semana
-          </div>
+          <div className="text-xs font-medium text-slate-400">Autonomía en ejercicios</div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-3xl font-bold font-mono-tabular text-slate-100">
-              {weeklyPlan.weekApplications}
+            <span
+              className={`text-3xl font-bold font-mono-tabular ${
+                totals.autonomyPct === null
+                  ? 'text-slate-400'
+                  : totals.autonomyPct >= 65
+                  ? 'text-emerald-400'
+                  : totals.autonomyPct >= 50
+                  ? 'text-amber-400'
+                  : 'text-red-400'
+              }`}
+            >
+              {totals.autonomyPct !== null ? `${totals.autonomyPct}%` : '—'}
             </span>
-            <span className="text-sm text-slate-400">postulaciones</span>
+            <span className="text-sm text-slate-400">por cuenta propia</span>
           </div>
           <div className="mt-2 text-xs text-slate-400 font-mono-tabular">
-            Total histórico: {totals.applications} · {totals.jobHours.toFixed(1)} h búsqueda
+            {totals.solo} propios · {totals.guided} con libro o IA
           </div>
         </div>
       </section>
@@ -262,7 +236,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
               <div>
                 <h2 className="text-base font-semibold text-slate-100">
-                  Horas estudiadas y búsqueda de empleo por día
+                  Horas efectivas de estudio por día
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
                   Semana actual: {formatShortDateEs(weeklyPlan.weekStartISO)} –{' '}
@@ -298,60 +272,36 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             <DailyHoursChart series={dailySeries} />
           </div>
 
-          <div className="mt-6 pt-5 border-t border-slate-800/80 space-y-4">
+          <div className="mt-6 pt-5 border-t border-slate-800/80 space-y-3">
             <div className="text-xs text-slate-300 leading-relaxed">
               {weeklyPlan.statusDetail}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <div>
-                <div className="flex items-baseline justify-between text-xs mb-1.5">
-                  <span className="text-slate-300 font-medium">Meta estudio semanal</span>
-                  <span className="font-mono-tabular text-slate-200">
-                    {weeklyPlan.weekStudyHours.toFixed(1)} / {weeklyPlan.studyGoalHours} h (
-                    {studyGoalPct}%)
-                  </span>
-                </div>
-                <div className="relative h-2 w-full rounded-full bg-[#0B1120] overflow-visible">
-                  <div
-                    className="h-full rounded-full bg-sky-400 transition-all duration-200"
-                    style={{ width: `${studyGoalPct}%` }}
-                  />
-                  <div
-                    title={`Ritmo esperado hoy: ${weeklyPlan.expectedStudyToDate.toFixed(1)} h`}
-                    className="absolute -top-1 h-4 w-0.5 bg-slate-300/80"
-                    style={{ left: `${expectedStudyPct}%` }}
-                  />
-                </div>
-                <div className="mt-1.5 text-xs text-slate-500 font-mono-tabular">
+            <div>
+              <div className="flex items-baseline justify-between text-xs mb-1.5">
+                <span className="text-slate-300 font-medium">Meta semanal de estudio</span>
+                <span className="font-mono-tabular text-slate-200">
+                  {weeklyPlan.weekStudyHours.toFixed(1)} / {weeklyPlan.studyGoalHours} h (
+                  {studyGoalPct}%)
+                </span>
+              </div>
+              <div className="relative h-2 w-full rounded-full bg-[#0B1120] overflow-visible">
+                <div
+                  className="h-full rounded-full bg-sky-400 transition-all duration-200"
+                  style={{ width: `${studyGoalPct}%` }}
+                />
+                <div
+                  title={`Ritmo esperado hoy: ${weeklyPlan.expectedStudyToDate.toFixed(1)} h`}
+                  className="absolute -top-1 h-4 w-0.5 bg-slate-300/80"
+                  style={{ left: `${expectedStudyPct}%` }}
+                />
+              </div>
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 font-mono-tabular">
+                <span>
                   Esperado al día {weeklyPlan.dayOfWeekIndex}:{' '}
                   {weeklyPlan.expectedStudyToDate.toFixed(1)} h
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-baseline justify-between text-xs mb-1.5">
-                  <span className="text-slate-300 font-medium">Meta búsqueda empleo</span>
-                  <span className="font-mono-tabular text-slate-200">
-                    {weeklyPlan.weekJobHours.toFixed(1)} / {weeklyPlan.jobGoalHours} h (
-                    {jobGoalPct}%)
-                  </span>
-                </div>
-                <div className="relative h-2 w-full rounded-full bg-[#0B1120] overflow-visible">
-                  <div
-                    className="h-full rounded-full bg-amber-400 transition-all duration-200"
-                    style={{ width: `${jobGoalPct}%` }}
-                  />
-                  <div
-                    title={`Ritmo esperado hoy: ${weeklyPlan.expectedJobToDate.toFixed(1)} h`}
-                    className="absolute -top-1 h-4 w-0.5 bg-slate-300/80"
-                    style={{ left: `${expectedJobPct}%` }}
-                  />
-                </div>
-                <div className="mt-1.5 text-xs text-slate-500 font-mono-tabular">
-                  Esperado al día {weeklyPlan.dayOfWeekIndex}:{' '}
-                  {weeklyPlan.expectedJobToDate.toFixed(1)} h
-                </div>
+                </span>
+                <span>Ritmo necesario: {weeklyPlan.dailyStudyNeeded.toFixed(1)} h/día</span>
               </div>
             </div>
           </div>
@@ -628,29 +578,31 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
 
         <div className="lg:col-span-5 bg-[#111827] border border-slate-800 rounded-xl p-6">
           <h2 className="text-base font-semibold text-slate-100">
-            Notas y obstáculos recientes
+            Notas y obstáculos de estudio
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Bloqueos técnicos de estudio y seguimiento reciente de vacantes remotas.
+            Bloqueos conceptuales o de enfoque detectados en tus sesiones recientes.
           </p>
 
-          {recentNotes.length === 0 ? (
+          {recentStudyNotes.length === 0 ? (
             <p className="text-sm text-slate-500 mt-5 pt-4 border-t border-slate-800/80">
-              Cuando anotes obstáculos de estudio o avances en vacantes remotas, aparecerán
-              aquí.
+              Cuando anotes obstáculos o temas que debes reforzar en tus sesiones de estudio,
+              aparecerán aquí.
             </p>
           ) : (
             <div className="mt-4 divide-y divide-slate-800/80">
-              {recentNotes.map((item) => (
+              {recentStudyNotes.map((item) => (
                 <div key={item.id} className="py-3.5 first:pt-2 last:pb-0">
                   <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
                     <span className="font-mono-tabular text-slate-300">
                       {formatShortDateEs(item.date)}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span className={item.labelClass}>{item.label}</span>
+                    <span className={AREA_META[item.area].textClass}>
+                      {AREA_META[item.area].shortLabel}
+                    </span>
                     <span aria-hidden="true">·</span>
-                    <span className="font-mono-tabular">{item.meta}</span>
+                    <span className="font-mono-tabular">Sesión #{item.sessionNumber}</span>
                   </div>
                   <p className="text-sm text-slate-200 mt-1 leading-relaxed">{item.notes}</p>
                 </div>
@@ -659,6 +611,18 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           )}
         </div>
       </section>
+
+      {/* Secondary Quiet Action: Job Search */}
+      <div className="pt-2 flex justify-end">
+        <button
+          type="button"
+          onClick={onGoToJobLog}
+          className="h-9 px-3.5 rounded-lg border border-slate-800 bg-transparent hover:bg-slate-800/60 text-xs font-medium text-slate-400 hover:text-slate-200 inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Briefcase className="w-3.5 h-3.5" />
+          <span>Ir a búsqueda de empleo</span>
+        </button>
+      </div>
     </div>
   );
 };

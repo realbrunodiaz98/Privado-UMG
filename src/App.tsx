@@ -59,7 +59,7 @@ const SECTION_LABELS: Record<ActiveSection, string> = {
 
 const EMPTY_CUSTOM_COURSES: CustomCoursesMap = {
   'Diseño Mecánico': [],
-  'Conservación de Energía': [],
+  'Conversión de Energía': [],
   'Procesos de Fabricación': [],
 };
 
@@ -473,7 +473,6 @@ export default function App() {
   const navItems: { id: ActiveSection; label: string; icon: typeof BarChart3 }[] = [
     { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
     { id: 'study-log', label: 'Registro de Estudio', icon: BookOpen },
-    { id: 'job-log', label: 'Búsqueda de Empleo', icon: Briefcase },
     { id: 'history', label: 'Historial', icon: History },
   ];
 
@@ -522,39 +521,25 @@ export default function App() {
             );
           })}
 
-          {/* Weekly Targets Quick Readout */}
+          {/* Weekly Study Target Quick Readout */}
           <div className="pt-6 mt-6 border-t border-slate-800/80 px-2 space-y-3">
-            <div className="text-xs font-medium text-slate-400">Metas de esta semana</div>
+            <div className="text-xs font-medium text-slate-400">Meta semanal de estudio</div>
 
             <div>
               <div className="flex justify-between text-xs mb-1">
-                <span className="text-slate-300">Estudio</span>
+                <span className="text-slate-300">Progreso</span>
                 <span className="font-mono-tabular text-slate-200">
-                  {weeklyPlan.weekStudyHours.toFixed(1)} / 24h
+                  {weeklyPlan.weekStudyHours.toFixed(1)} / {weeklyPlan.studyGoalHours}h
                 </span>
               </div>
               <div className="h-1.5 rounded-full bg-[#0B1120] overflow-hidden">
                 <div
                   className="h-full bg-sky-400 rounded-full"
                   style={{
-                    width: `${Math.min(100, (weeklyPlan.weekStudyHours / 24) * 100)}%`,
-                  }}
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="text-slate-300">Empleo remoto</span>
-                <span className="font-mono-tabular text-slate-200">
-                  {weeklyPlan.weekJobHours.toFixed(1)} / 10h
-                </span>
-              </div>
-              <div className="h-1.5 rounded-full bg-[#0B1120] overflow-hidden">
-                <div
-                  className="h-full bg-amber-400 rounded-full"
-                  style={{
-                    width: `${Math.min(100, (weeklyPlan.weekJobHours / 10) * 100)}%`,
+                    width: `${Math.min(
+                      100,
+                      (weeklyPlan.weekStudyHours / weeklyPlan.studyGoalHours) * 100
+                    )}%`,
                   }}
                 />
               </div>
@@ -566,6 +551,26 @@ export default function App() {
                 {streak.currentStreak} {streak.currentStreak === 1 ? 'día' : 'días'}
               </span>
             </div>
+          </div>
+
+          {/* Secondary Utility: Job Search */}
+          <div className="pt-4 mt-4 border-t border-slate-800/80">
+            <button
+              type="button"
+              onClick={() => {
+                setEditingStudy(null);
+                setEditingJob(null);
+                setActiveSection('job-log');
+              }}
+              className={`w-full h-9 px-3 rounded-lg border text-xs font-medium flex items-center gap-2.5 transition-colors whitespace-nowrap cursor-pointer ${
+                activeSection === 'job-log'
+                  ? 'border-slate-700 bg-slate-800/70 text-slate-100'
+                  : 'border-slate-800/90 bg-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
+              }`}
+            >
+              <Briefcase className="w-3.5 h-3.5 shrink-0" />
+              <span>Búsqueda de empleo</span>
+            </button>
           </div>
         </nav>
 
@@ -694,6 +699,21 @@ export default function App() {
             })}
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setEditingStudy(null);
+                setEditingJob(null);
+                setActiveSection('job-log');
+              }}
+              className={`px-2.5 py-1.5 rounded-md border text-xs whitespace-nowrap shrink-0 cursor-pointer ${
+                activeSection === 'job-log'
+                  ? 'border-slate-600 bg-slate-800 text-slate-100'
+                  : 'border-slate-800 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Empleo
+            </button>
             {user ? (
               <button
                 type="button"
@@ -797,7 +817,6 @@ export default function App() {
               {activeSection === 'dashboard' && (
                 <AnalyticsDashboard
                   studySessions={studySessions}
-                  jobLogs={jobLogs}
                   streak={streak}
                   weeklyPlan={weeklyPlan}
                   areaDiagnostics={areaDiagnostics}
@@ -806,6 +825,11 @@ export default function App() {
                   onGoToStudyLog={() => {
                     setEditingStudy(null);
                     setActiveSection('study-log');
+                  }}
+                  onGoToJobLog={() => {
+                    setEditingStudy(null);
+                    setEditingJob(null);
+                    setActiveSection('job-log');
                   }}
                   onLoadSampleData={handleLoadSampleData}
                   onClearDemoData={handleClearDemoData}

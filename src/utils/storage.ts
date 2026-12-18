@@ -17,9 +17,19 @@ export type CustomCoursesMap = Record<StudyArea, string[]>;
 function emptyCustomCourses(): CustomCoursesMap {
   return {
     'Diseño Mecánico': [],
-    'Conservación de Energía': [],
+    'Conversión de Energía': [],
     'Procesos de Fabricación': [],
   };
+}
+
+function normalizeStoredArea(area: string | undefined): StudyArea {
+  if (area === 'Conservación de Energía' || area === 'Conversión de Energía') {
+    return 'Conversión de Energía';
+  }
+  if (area && (STUDY_AREAS as readonly string[]).includes(area)) {
+    return area as StudyArea;
+  }
+  return 'Diseño Mecánico';
 }
 
 interface LegacyLogEntry {
@@ -55,10 +65,15 @@ export function loadStoredData(): {
       const parsedJob = rawJob ? JSON.parse(rawJob) : [];
 
       const studySessions: StudySessionEntry[] = Array.isArray(parsedStudy)
-        ? parsedStudy.filter(
-            (item): item is StudySessionEntry =>
-              Boolean(item && typeof item.id === 'string' && typeof item.date === 'string')
-          )
+        ? parsedStudy
+            .filter(
+              (item): item is StudySessionEntry =>
+                Boolean(item && typeof item.id === 'string' && typeof item.date === 'string')
+            )
+            .map((item) => ({
+              ...item,
+              area: normalizeStoredArea(item.area),
+            }))
         : [];
 
       const jobLogs: JobSearchEntry[] = Array.isArray(parsedJob)
@@ -107,10 +122,7 @@ export function loadStoredData(): {
           id: `${baseId}-s`,
           date: item.date,
           sessionNumber: nextNum,
-          area:
-            item.area && STUDY_AREAS.includes(item.area)
-              ? item.area
-              : 'Diseño Mecánico',
+          area: normalizeStoredArea(item.area),
           course: String(item.course ?? '').trim() || 'Curso general',
           topics: String(item.topics ?? '').trim(),
           studyHours: studyHrs,
@@ -163,11 +175,15 @@ export function loadCustomCourses(): CustomCoursesMap {
   try {
     const raw = window.localStorage.getItem(CUSTOM_COURSES_STORAGE_KEY);
     if (!raw) return emptyCustomCourses();
-    const parsed = JSON.parse(raw) as Partial<CustomCoursesMap>;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
     const result = emptyCustomCourses();
-    for (const area of STUDY_AREAS) {
-      if (Array.isArray(parsed[area])) {
-        result[area] = parsed[area]!.filter((c): c is string => typeof c === 'string');
+    for (const [rawArea, list] of Object.entries(parsed)) {
+      if (!Array.isArray(list)) continue;
+      const targetArea = normalizeStoredArea(rawArea);
+      for (const item of list) {
+        if (typeof item === 'string' && !result[targetArea].includes(item)) {
+          result[targetArea].push(item);
+        }
       }
     }
     return result;
@@ -255,7 +271,7 @@ export function createSampleData(todayISO: string = getTodayISO()): {
       id: `demo-s-${stamp}-3`,
       date: addDaysISO(todayISO, -3),
       sessionNumber: 1,
-      area: 'Conservación de Energía',
+      area: 'Conversión de Energía',
       course: 'Termodinámica (Çengel & Boles)',
       topics: 'Cap. 7 y 9: Balance de entropía en turbinas y ciclo Brayton ideal',
       studyHours: 3.5,
@@ -297,7 +313,7 @@ export function createSampleData(todayISO: string = getTodayISO()): {
       id: `demo-s-${stamp}-6`,
       date: addDaysISO(todayISO, -1),
       sessionNumber: 1,
-      area: 'Conservación de Energía',
+      area: 'Conversión de Energía',
       course: 'Transferencia de Calor (Incropera / Çengel)',
       topics: 'Cap. 3 y 8: Conducción radial en cilindros y convección forzada interna',
       studyHours: 3.5,

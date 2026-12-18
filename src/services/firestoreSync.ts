@@ -48,6 +48,9 @@ function clampNumber(value: number, min: number, max: number): number {
 }
 
 function sanitizeArea(area: StudyArea | string): StudyArea {
+  if (area === 'Conservación de Energía') {
+    return 'Conversión de Energía';
+  }
   return (STUDY_AREAS as readonly string[]).includes(area)
     ? (area as StudyArea)
     : 'Diseño Mecánico';
@@ -186,7 +189,7 @@ export function subscribeToUserData(
     (snapshot) => {
       const map: CustomCoursesMap = {
         'Diseño Mecánico': [],
-        'Conservación de Energía': [],
+        'Conversión de Energía': [],
         'Procesos de Fabricación': [],
       };
       for (const docSnap of snapshot.docs) {

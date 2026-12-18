@@ -193,18 +193,18 @@ export function exportStandaloneHTML(
       <div class="toolbar">
         <div>
           <h1 style="font-size:24px;">Panel de Progreso — Examen Privado</h1>
-          <p class="sub">Meta semanal: 24 h estudio efectivo · 10 h búsqueda de empleo remoto</p>
+          <p class="sub">Meta semanal de estudio: 40 h efectivas</p>
         </div>
         <div style="display:flex;gap:10px;">
           <button class="btn" onclick="switchTab('study')">Registrar sesión de estudio</button>
-          <button class="btn btn-amber" onclick="switchTab('job')">Registrar empleo</button>
+          <button class="btn btn-secondary" onclick="switchTab('job')">Búsqueda de empleo</button>
         </div>
       </div>
       <div class="grid-4" id="kpi-strip"></div>
       <div class="grid-2">
         <div class="card">
-          <h3 style="font-size:16px;margin-bottom:4px;">Horas estudiadas y empleo (últimos 14 días)</h3>
-          <p class="sub" style="margin-bottom:14px;">Comparativa diaria en horas efectivas</p>
+          <h3 style="font-size:16px;margin-bottom:4px;">Horas efectivas de estudio (últimos 14 días)</h3>
+          <p class="sub" style="margin-bottom:14px;">Seguimiento diario de preparación para el privado</p>
           <div style="height:260px;"><canvas id="dailyChart"></canvas></div>
         </div>
         <div class="card">
@@ -220,8 +220,8 @@ export function exportStandaloneHTML(
           <div id="diagnostics-list"></div>
         </div>
         <div class="card">
-          <h3 style="font-size:16px;margin-bottom:4px;">Notas y obstáculos recientes</h3>
-          <p class="sub" style="margin-bottom:14px;">Patrones de estudio y seguimiento de empleo remoto</p>
+          <h3 style="font-size:16px;margin-bottom:4px;">Notas y obstáculos de estudio</h3>
+          <p class="sub" style="margin-bottom:14px;">Bloqueos conceptuales detectados en tus sesiones</p>
           <div id="notes-list"></div>
         </div>
       </div>
@@ -247,7 +247,7 @@ export function exportStandaloneHTML(
           <label class="label" for="s-area">Área de estudio</label>
           <select id="s-area" required>
             <option value="Diseño Mecánico">Diseño Mecánico</option>
-            <option value="Conservación de Energía">Conservación de Energía</option>
+            <option value="Conversión de Energía">Conversión de Energía</option>
             <option value="Procesos de Fabricación">Procesos de Fabricación</option>
           </select>
         </div>
@@ -371,7 +371,7 @@ export function exportStandaloneHTML(
         'Estática y Dinámica de Mecanismos',
         'Vibraciones Mecánicas'
       ],
-      'Conservación de Energía': [
+      'Conversión de Energía': [
         'Termodinámica (Çengel & Boles)',
         'Mecánica de Fluidos (White / Mott)',
         'Transferencia de Calor (Incropera / Çengel)',
@@ -468,42 +468,38 @@ export function exportStandaloneHTML(
       const endNum = startNum + 6;
       const dayIdx = daysSinceMon + 1;
 
-      let wkStudy = 0, wkJob = 0, wkApps = 0, totalStudy = 0;
+      let wkStudy = 0, totalStudy = 0, totalSolo = 0, totalGuided = 0;
       studySessions.forEach(s => {
         totalStudy += Number(s.studyHours) || 0;
+        totalSolo += Number(s.soloExercises) || 0;
+        totalGuided += Number(s.guidedExercises) || 0;
         const n = isoToDay(s.date);
         if (n >= startNum && n <= endNum) wkStudy += Number(s.studyHours) || 0;
       });
-      jobLogs.forEach(j => {
-        const n = isoToDay(j.date);
-        if (n >= startNum && n <= endNum) {
-          wkJob += Number(j.jobSearchHours) || 0;
-          wkApps += Number(j.jobApplications) || 0;
-        }
-      });
 
-      const expStudy = (24 / 7) * dayIdx;
-      const expJob = (10 / 7) * dayIdx;
-      const ratio = (wkStudy + wkJob) / (expStudy + expJob);
+      const expStudy = (40 / 7) * dayIdx;
+      const ratio = expStudy > 0 ? wkStudy / expStudy : 0;
       let status = 'Sin registros', statusClass = '';
-      if (studySessions.length || jobLogs.length) {
-        if ((wkStudy >= 24 && wkJob >= 10) || (ratio >= 1.08 && wkStudy >= expStudy)) {
+      if (studySessions.length) {
+        if (wkStudy >= 40 || ratio >= 1.08) {
           status = 'Adelantado'; statusClass = 'status-ok';
-        } else if (ratio >= 0.85 && wkStudy >= expStudy * 0.8) {
+        } else if (ratio >= 0.85) {
           status = 'A tiempo'; statusClass = 'status-warn';
         } else {
           status = 'Atrasado'; statusClass = 'status-bad';
         }
       }
 
+      const totEx = totalSolo + totalGuided;
+      const autoPct = totEx > 0 ? Math.round((totalSolo / totEx) * 100) + '%' : '—';
       const streak = calcStreak();
       document.getElementById('kpi-strip').innerHTML =
         '<div class="card"><span class="label">Racha de estudio</span><div class="kpi mono">' + streak.current + ' días</div><div class="sub">Mejor racha: ' + streak.best + ' días</div></div>' +
-        '<div class="card"><span class="label">Estado del plan semanal</span><div class="kpi ' + statusClass + '">' + status + '</div><div class="sub mono">' + wkStudy.toFixed(1) + '/24 h estudio · ' + wkJob.toFixed(1) + '/10 h empleo</div></div>' +
+        '<div class="card"><span class="label">Estado del plan semanal</span><div class="kpi ' + statusClass + '">' + status + '</div><div class="sub mono">' + wkStudy.toFixed(1) + ' / 40 h esta semana</div></div>' +
         '<div class="card"><span class="label">Horas acumuladas totales</span><div class="kpi mono">' + totalStudy.toFixed(1) + ' h</div><div class="sub">' + studySessions.length + ' sesiones registradas</div></div>' +
-        '<div class="card"><span class="label">Aplicaciones esta semana</span><div class="kpi mono">' + wkApps + '</div><div class="sub mono">' + wkJob.toFixed(1) + ' h búsqueda remota</div></div>';
+        '<div class="card"><span class="label">Autonomía en ejercicios</span><div class="kpi mono">' + autoPct + '</div><div class="sub mono">' + totalSolo + ' propios · ' + totalGuided + ' con ayuda</div></div>';
 
-      const areas = ['Diseño Mecánico', 'Conservación de Energía', 'Procesos de Fabricación'];
+      const areas = ['Diseño Mecánico', 'Conversión de Energía', 'Procesos de Fabricación'];
       const colors = ['#38BDF8', '#F59E0B', '#10B981'];
       document.getElementById('area-balance').innerHTML = areas.map((area, i) => {
         const subset = studySessions.filter(s => s.area === area);
@@ -525,22 +521,22 @@ export function exportStandaloneHTML(
         return '<div style="padding:10px 0;border-bottom:1px solid var(--border);"><div style="display:flex;justify-content:space-between;font-size:13px;"><strong>' + area + '</strong><span class="' + cls + '">' + tag + '</span></div><div class="sub mono">' + solo + ' por cuenta propia · ' + guided + ' con ayuda (' + pct + '% autonomía)</div></div>';
       }).join('');
 
-      const notesCombined = [
-        ...studySessions.filter(s => s.notes && s.notes.trim()).map(s => ({ date: s.date, tag: s.area + ' · Sesión #' + s.sessionNumber, text: s.notes })),
-        ...jobLogs.filter(j => j.notes && j.notes.trim()).map(j => ({ date: j.date, tag: 'Empleo remoto', text: j.notes }))
-      ].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
+      const notesCombined = studySessions
+        .filter(s => s.notes && s.notes.trim())
+        .map(s => ({ date: s.date, tag: s.area + ' · Sesión #' + s.sessionNumber, text: s.notes }))
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 6);
 
       document.getElementById('notes-list').innerHTML = notesCombined.length
         ? notesCombined.map(n => '<div style="padding:10px 0;border-bottom:1px solid var(--border);font-size:13px;"><div class="sub mono">' + n.date + ' · ' + n.tag + '</div><div>' + n.text.replace(/</g, '&lt;') + '</div></div>').join('')
-        : '<p class="sub">Tus notas y obstáculos recientes aparecerán aquí.</p>';
+        : '<p class="sub">Tus notas y obstáculos de estudio aparecerán aquí.</p>';
 
-      const labels = [], studyData = [], jobData = [];
+      const labels = [], studyData = [];
       const todayNum = isoToDay(today);
       for (let i = 13; i >= 0; i--) {
         const iso = dayToISO(todayNum - i);
         labels.push(iso.slice(5));
         studyData.push(studySessions.filter(s => s.date === iso).reduce((a, b) => a + (Number(b.studyHours) || 0), 0));
-        jobData.push(jobLogs.filter(j => j.date === iso).reduce((a, b) => a + (Number(b.jobSearchHours) || 0), 0));
       }
 
       const ctx = document.getElementById('dailyChart').getContext('2d');
@@ -550,14 +546,13 @@ export function exportStandaloneHTML(
         data: {
           labels,
           datasets: [
-            { label: 'Estudio (h)', data: studyData, backgroundColor: '#38BDF8', borderRadius: 4 },
-            { label: 'Empleo (h)', data: jobData, backgroundColor: '#F59E0B', borderRadius: 4 }
+            { label: 'Estudio (h)', data: studyData, backgroundColor: '#38BDF8', borderRadius: 4 }
           ]
         },
         options: {
           responsive: true,
           maintainAspectRatio: false,
-          plugins: { legend: { labels: { color: '#CBD5E1' } } },
+          plugins: { legend: { display: false } },
           scales: {
             x: { ticks: { color: '#94A3B8' }, grid: { color: '#1E293B' } },
             y: { beginAtZero: true, ticks: { color: '#94A3B8' }, grid: { color: '#1E293B' } }

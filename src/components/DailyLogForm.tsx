@@ -958,7 +958,7 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
 
             <div className="mt-5 pt-4 border-t border-slate-800/80 space-y-2.5 text-xs">
               <div className="flex justify-between text-slate-300">
-                <span>Restante estudio (24 h/sem)</span>
+                <span>Restante estudio ({weeklyPlan.studyGoalHours} h/sem)</span>
                 <span className="font-mono-tabular text-sky-300">
                   {weeklyPlan.studyRemaining.toFixed(1)} h
                 </span>
