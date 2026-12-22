@@ -1,7 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Briefcase, BookOpen, Check, ChevronDown, Pencil, Plus, RotateCcw } from 'lucide-react';
+import {
+  BookOpen,
+  Briefcase,
+  Check,
+  ChevronDown,
+  Pencil,
+  Plus,
+  RotateCcw,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   AREA_META,
+  CourseItem,
+  DEFAULT_COURSES_BY_AREA,
   JobSearchEntry,
   STUDY_AREAS,
   StudyArea,
@@ -14,7 +27,6 @@ import {
   getNextSessionNumberForDate,
   getTodayISO,
 } from '../utils/analytics';
-import { CustomCoursesMap, getMergedCoursesForArea } from '../utils/storage';
 
 export type LogFormMode = 'study' | 'job';
 
@@ -23,7 +35,7 @@ interface DailyLogFormProps {
   onModeChange: (mode: LogFormMode) => void;
   studySessions: StudySessionEntry[];
   jobLogs: JobSearchEntry[];
-  customCourses: CustomCoursesMap;
+  courses: CourseItem[];
   weeklyPlan: WeeklyPlanMetrics;
   editingStudy: StudySessionEntry | null;
   editingJob: JobSearchEntry | null;
@@ -38,7 +50,10 @@ interface DailyLogFormProps {
   onCancelEdit: () => void;
   onSelectEditStudy: (entry: StudySessionEntry) => void;
   onSelectEditJob: (entry: JobSearchEntry) => void;
-  onAddCustomCourse: (area: StudyArea, courseName: string) => void;
+  onAddCourse: (area: StudyArea, courseName: string) => Promise<boolean>;
+  onEditCourse: (courseId: string, newName: string) => Promise<boolean>;
+  onDeleteCourse: (courseId: string) => Promise<void>;
+  onRestoreDefaultCourses: (area: StudyArea) => Promise<number>;
 }
 
 interface StudyFormState {
@@ -115,7 +130,7 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
   onModeChange,
   studySessions,
   jobLogs,
-  customCourses,
+  courses,
   weeklyPlan,
   editingStudy,
   editingJob,
@@ -124,7 +139,10 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
   onCancelEdit,
   onSelectEditStudy,
   onSelectEditJob,
-  onAddCustomCourse,
+  onAddCourse,
+  onEditCourse,
+  onDeleteCourse,
+  onRestoreDefaultCourses,
 }) => {
   const [studyForm, setStudyForm] = useState<StudyFormState>(() =>
     buildInitialStudyState(studySessions, editingStudy)
@@ -133,9 +151,18 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
     buildInitialJobState(editingJob)
   );
   const [courseMenuOpen, setCourseMenuOpen] = useState(false);
+  const [manageCoursesOpen, setManageCoursesOpen] = useState(false);
+  const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
+  const [editingCourseDraft, setEditingCourseDraft] = useState('');
+  const [confirmDeleteCourseId, setConfirmDeleteCourseId] = useState<string | null>(null);
+  const [newCourseDraft, setNewCourseDraft] = useState('');
+  const [courseActionError, setCourseActionError] = useState<string | null>(null);
+  const [courseBusy, setCourseBusy] = useState(false);
+
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const comboboxRef = useRef<HTMLDivElement>(null);
+  const managePanelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setStudyForm(buildInitialStudyState(studySessions, editingStudy));
@@ -149,30 +176,46 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
 
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
-      if (comboboxRef.current && !comboboxRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      const insideCombo = Boolean(comboboxRef.current?.contains(target));
+      const insideManager = Boolean(managePanelRef.current?.contains(target));
+
+      if (!insideCombo) {
         setCourseMenuOpen(false);
+      }
+      if (!insideCombo && !insideManager) {
+        setEditingCourseId(null);
+        setConfirmDeleteCourseId(null);
+        setCourseActionError(null);
       }
     }
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
-  const availableCourses = useMemo(
-    () => getMergedCoursesForArea(studyForm.area, customCourses, studySessions),
-    [studyForm.area, customCourses, studySessions]
+  const areaCourses = useMemo(
+    () => courses.filter((c) => c.area === studyForm.area),
+    [courses, studyForm.area]
   );
 
   const filteredCourses = useMemo(() => {
     const q = studyForm.course.trim().toLowerCase();
-    if (!q) return availableCourses;
-    return availableCourses.filter((c) => c.toLowerCase().includes(q));
-  }, [availableCourses, studyForm.course]);
+    if (!q) return areaCourses;
+    return areaCourses.filter((c) => c.name.toLowerCase().includes(q));
+  }, [areaCourses, studyForm.course]);
 
   const exactCourseMatch = useMemo(() => {
     const q = studyForm.course.trim().toLowerCase();
     if (!q) return true;
-    return availableCourses.some((c) => c.toLowerCase() === q);
-  }, [availableCourses, studyForm.course]);
+    return areaCourses.some((c) => c.name.toLowerCase() === q);
+  }, [areaCourses, studyForm.course]);
+
+  const missingDefaultsCount = useMemo(() => {
+    const existingKeys = new Set(areaCourses.map((c) => c.name.trim().toLowerCase()));
+    return DEFAULT_COURSES_BY_AREA[studyForm.area].filter(
+      (name) => !existingKeys.has(name.toLowerCase())
+    ).length;
+  }, [areaCourses, studyForm.area]);
 
   const soloNum = Math.max(0, parseInt(studyForm.soloExercises, 10) || 0);
   const guidedNum = Math.max(0, parseInt(studyForm.guidedExercises, 10) || 0);
@@ -239,6 +282,100 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
       course: '',
     }));
     setCourseMenuOpen(false);
+    setEditingCourseId(null);
+    setConfirmDeleteCourseId(null);
+    setCourseActionError(null);
+    setNewCourseDraft('');
+  };
+
+  const handleStartCourseEdit = (course: CourseItem) => {
+    setConfirmDeleteCourseId(null);
+    setCourseActionError(null);
+    setEditingCourseId(course.id);
+    setEditingCourseDraft(course.name);
+  };
+
+  const handleSaveCourseEdit = async (course: CourseItem) => {
+    const trimmed = editingCourseDraft.trim();
+    if (!trimmed) {
+      setCourseActionError('El nombre del curso no puede estar vacío.');
+      return;
+    }
+
+    const duplicate = areaCourses.some(
+      (c) => c.id !== course.id && c.name.trim().toLowerCase() === trimmed.toLowerCase()
+    );
+    if (duplicate) {
+      setCourseActionError('Ya existe otro curso con ese nombre en esta área.');
+      return;
+    }
+
+    setCourseBusy(true);
+    setCourseActionError(null);
+    try {
+      const ok = await onEditCourse(course.id, trimmed);
+      if (ok) {
+        if (studyForm.course.trim().toLowerCase() === course.name.trim().toLowerCase()) {
+          setStudyForm((prev) => ({ ...prev, course: trimmed }));
+        }
+        setEditingCourseId(null);
+        setEditingCourseDraft('');
+      }
+    } finally {
+      setCourseBusy(false);
+    }
+  };
+
+  const handleConfirmCourseDelete = async (course: CourseItem) => {
+    setCourseBusy(true);
+    setCourseActionError(null);
+    try {
+      await onDeleteCourse(course.id);
+      if (studyForm.course.trim().toLowerCase() === course.name.trim().toLowerCase()) {
+        setStudyForm((prev) => ({ ...prev, course: '' }));
+      }
+      setConfirmDeleteCourseId(null);
+      if (editingCourseId === course.id) {
+        setEditingCourseId(null);
+      }
+    } finally {
+      setCourseBusy(false);
+    }
+  };
+
+  const handleQuickAddCourseFromManager = async () => {
+    const trimmed = newCourseDraft.trim();
+    if (!trimmed) return;
+
+    const duplicate = areaCourses.some(
+      (c) => c.name.trim().toLowerCase() === trimmed.toLowerCase()
+    );
+    if (duplicate) {
+      setCourseActionError('Ese curso ya está en la lista de esta área.');
+      return;
+    }
+
+    setCourseBusy(true);
+    setCourseActionError(null);
+    try {
+      const ok = await onAddCourse(studyForm.area, trimmed);
+      if (ok) {
+        setNewCourseDraft('');
+        setStudyForm((prev) => ({ ...prev, course: trimmed }));
+      }
+    } finally {
+      setCourseBusy(false);
+    }
+  };
+
+  const handleRestoreDefaults = async () => {
+    setCourseBusy(true);
+    setCourseActionError(null);
+    try {
+      await onRestoreDefaultCourses(studyForm.area);
+    } finally {
+      setCourseBusy(false);
+    }
   };
 
   const handleSubmitStudy = (e: React.FormEvent) => {
@@ -263,7 +400,7 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
     }
 
     if (!exactCourseMatch) {
-      onAddCustomCourse(studyForm.area, courseTrimmed);
+      void onAddCourse(studyForm.area, courseTrimmed);
     }
 
     onSaveStudy(
@@ -283,8 +420,8 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
 
     setSavedBanner(
       editingStudy
-        ? `Sesión #${sessionNum} actualizada en LocalStorage.`
-        : `Sesión #${sessionNum} guardada en LocalStorage. Lista la sesión #${sessionNum + 1} si estudias otra área hoy.`
+        ? `Sesión #${sessionNum} actualizada correctamente.`
+        : `Sesión #${sessionNum} guardada. Lista la sesión #${sessionNum + 1} si estudias otra área hoy.`
     );
     window.setTimeout(() => setSavedBanner(null), 4500);
 
@@ -331,8 +468,8 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
 
     setSavedBanner(
       editingJob
-        ? 'Registro de búsqueda de empleo actualizado en LocalStorage.'
-        : 'Registro de búsqueda de empleo guardado en LocalStorage.'
+        ? 'Registro de búsqueda de empleo actualizado.'
+        : 'Registro de búsqueda de empleo guardado.'
     );
     window.setTimeout(() => setSavedBanner(null), 4500);
 
@@ -546,14 +683,38 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
                     </select>
                   </div>
 
-                  {/* Subdropdown con input libre para el curso específico */}
+                  {/* Subdropdown con input libre + edición y eliminación en línea */}
                   <div ref={comboboxRef} className="relative">
-                    <label
-                      htmlFor="study-course"
-                      className="block text-xs font-medium text-slate-300 mb-1.5"
-                    >
-                      Curso específico ({AREA_META[studyForm.area].shortLabel})
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label
+                        htmlFor="study-course"
+                        className="block text-xs font-medium text-slate-300 truncate"
+                      >
+                        Curso específico ({AREA_META[studyForm.area].shortLabel})
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setManageCoursesOpen((open) => !open);
+                          setCourseMenuOpen(false);
+                          setEditingCourseId(null);
+                          setConfirmDeleteCourseId(null);
+                          setCourseActionError(null);
+                        }}
+                        className={`text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          manageCoursesOpen
+                            ? 'text-sky-300'
+                            : 'text-slate-400 hover:text-sky-300'
+                        }`}
+                      >
+                        <SlidersHorizontal className="w-3 h-3" />
+                        <span>
+                          {manageCoursesOpen
+                            ? 'Ocultar lista'
+                            : `Editar lista (${areaCourses.length})`}
+                        </span>
+                      </button>
+                    </div>
                     <div className="relative">
                       <input
                         id="study-course"
@@ -564,7 +725,7 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
                           setStudyForm((p) => ({ ...p, course: e.target.value }));
                           setCourseMenuOpen(true);
                         }}
-                        placeholder={`Selecciona o escribe un curso...`}
+                        placeholder="Selecciona o escribe un curso..."
                         autoComplete="off"
                         required
                         className="w-full h-10 pl-3 pr-10 rounded-lg bg-[#0B1120] border border-slate-700/90 text-slate-100 text-sm placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-400/70 focus:border-sky-400"
@@ -584,46 +745,188 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
                     </div>
 
                     {courseMenuOpen && (
-                      <div className="absolute z-30 mt-1.5 w-full rounded-lg bg-[#0F172A] border border-slate-700 shadow-xl max-h-60 overflow-y-auto py-1">
-                        {filteredCourses.map((courseName) => {
+                      <div className="absolute z-30 mt-1.5 w-full rounded-lg bg-[#0F172A] border border-slate-700 shadow-xl max-h-72 overflow-y-auto py-1">
+                        {courseActionError && (
+                          <div className="mx-2 my-1 px-2.5 py-1.5 rounded bg-red-950/60 border border-red-800/70 text-xs text-red-300">
+                            {courseActionError}
+                          </div>
+                        )}
+
+                        {filteredCourses.length === 0 && (
+                          <div className="px-3 py-2.5 text-xs text-slate-500">
+                            {areaCourses.length === 0
+                              ? 'No hay cursos enlistados en esta área.'
+                              : 'Sin coincidencias en la lista.'}
+                          </div>
+                        )}
+
+                        {filteredCourses.map((courseItem) => {
                           const selected =
-                            courseName.toLowerCase() === studyForm.course.trim().toLowerCase();
+                            courseItem.name.toLowerCase() === studyForm.course.trim().toLowerCase();
+                          const isEditingRow = editingCourseId === courseItem.id;
+                          const isDeletingRow = confirmDeleteCourseId === courseItem.id;
+
+                          if (isEditingRow) {
+                            return (
+                              <div
+                                key={courseItem.id}
+                                className="px-2.5 py-1.5 flex items-center gap-1.5 bg-slate-800/70"
+                              >
+                                <input
+                                  type="text"
+                                  maxLength={160}
+                                  value={editingCourseDraft}
+                                  onChange={(e) => setEditingCourseDraft(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      void handleSaveCourseEdit(courseItem);
+                                    } else if (e.key === 'Escape') {
+                                      e.preventDefault();
+                                      setEditingCourseId(null);
+                                      setCourseActionError(null);
+                                    }
+                                  }}
+                                  autoFocus
+                                  aria-label={`Nuevo nombre para ${courseItem.name}`}
+                                  className="flex-1 min-w-0 h-8 px-2 rounded bg-[#0B1120] border border-sky-400/70 text-xs text-slate-100 focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={courseBusy}
+                                  onClick={() => void handleSaveCourseEdit(courseItem)}
+                                  aria-label="Guardar nombre del curso"
+                                  className="p-1.5 rounded text-emerald-400 hover:bg-emerald-500/15 disabled:opacity-50 cursor-pointer"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingCourseId(null);
+                                    setCourseActionError(null);
+                                  }}
+                                  aria-label="Cancelar edición del curso"
+                                  className="p-1.5 rounded text-slate-400 hover:bg-slate-700 hover:text-slate-200 cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            );
+                          }
+
                           return (
-                            <button
-                              key={courseName}
-                              type="button"
-                              onClick={() => {
-                                setStudyForm((p) => ({ ...p, course: courseName }));
-                                setCourseMenuOpen(false);
-                              }}
-                              className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                            <div
+                              key={courseItem.id}
+                              className={`px-2.5 py-1.5 flex items-center justify-between gap-2 transition-colors ${
                                 selected
                                   ? 'bg-sky-500/15 text-sky-300'
                                   : 'text-slate-200 hover:bg-slate-800/80'
                               }`}
                             >
-                              <span className="truncate">{courseName}</span>
-                              {selected && (
-                                <Check className="w-3.5 h-3.5 shrink-0 text-sky-400" />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setStudyForm((p) => ({ ...p, course: courseItem.name }));
+                                  setCourseMenuOpen(false);
+                                  setEditingCourseId(null);
+                                  setConfirmDeleteCourseId(null);
+                                  setCourseActionError(null);
+                                }}
+                                className="flex-1 min-w-0 text-left text-sm py-0.5 flex items-center gap-2 cursor-pointer"
+                              >
+                                <span className="truncate">{courseItem.name}</span>
+                                {selected && (
+                                  <Check className="w-3.5 h-3.5 shrink-0 text-sky-400" />
+                                )}
+                              </button>
+
+                              {isDeletingRow ? (
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={courseBusy}
+                                    onClick={() => void handleConfirmCourseDelete(courseItem)}
+                                    className="px-2 py-1 rounded bg-red-500/20 hover:bg-red-500/30 text-red-300 text-xs font-medium disabled:opacity-50 cursor-pointer"
+                                  >
+                                    Borrar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteCourseId(null)}
+                                    className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs cursor-pointer"
+                                  >
+                                    No
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="flex items-center gap-0.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStartCourseEdit(courseItem)}
+                                    aria-label={`Editar curso ${courseItem.name}`}
+                                    title="Renombrar curso"
+                                    className="p-1.5 rounded text-slate-400 hover:text-sky-300 hover:bg-slate-700/60 transition-colors cursor-pointer"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingCourseId(null);
+                                      setCourseActionError(null);
+                                      setConfirmDeleteCourseId(courseItem.id);
+                                    }}
+                                    aria-label={`Eliminar curso ${courseItem.name}`}
+                                    title="Eliminar curso"
+                                    className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-slate-700/60 transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
                               )}
-                            </button>
+                            </div>
                           );
                         })}
 
                         {!exactCourseMatch && studyForm.course.trim().length > 0 && (
                           <button
                             type="button"
-                            onClick={() => {
+                            disabled={courseBusy}
+                            onClick={async () => {
                               const trimmed = studyForm.course.trim();
-                              onAddCustomCourse(studyForm.area, trimmed);
-                              setStudyForm((p) => ({ ...p, course: trimmed }));
-                              setCourseMenuOpen(false);
+                              setCourseBusy(true);
+                              try {
+                                await onAddCourse(studyForm.area, trimmed);
+                                setStudyForm((p) => ({ ...p, course: trimmed }));
+                                setCourseMenuOpen(false);
+                              } finally {
+                                setCourseBusy(false);
+                              }
                             }}
                             className="w-full text-left px-3 py-2 text-sm text-sky-300 hover:bg-sky-500/15 border-t border-slate-800 flex items-center gap-2 cursor-pointer"
                           >
                             <Plus className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">
                               Agregar curso: “{studyForm.course.trim()}”
+                            </span>
+                          </button>
+                        )}
+
+                        {missingDefaultsCount > 0 && (
+                          <button
+                            type="button"
+                            disabled={courseBusy}
+                            onClick={() => void handleRestoreDefaults()}
+                            className="w-full text-left px-3 py-2 text-xs text-slate-400 hover:text-slate-200 hover:bg-slate-800/70 border-t border-slate-800 flex items-center gap-2 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3 shrink-0" />
+                            <span>
+                              Restaurar {missingDefaultsCount}{' '}
+                              {missingDefaultsCount === 1
+                                ? 'curso sugerido'
+                                : 'cursos sugeridos'}
                             </span>
                           </button>
                         )}
@@ -634,6 +937,218 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
                     </p>
                   </div>
                 </div>
+
+                {/* Panel expandible para gestionar los cursos del área seleccionada */}
+                {manageCoursesOpen && (
+                  <div
+                    ref={managePanelRef}
+                    className="rounded-lg bg-[#0B1120] border border-slate-800 p-4 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800/80">
+                      <div>
+                        <h3 className="text-xs font-semibold text-slate-200">
+                          Cursos enlistados en {studyForm.area}
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Renombrar actualiza también tus sesiones anteriores de este curso. Eliminar solo lo quita del menú.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {missingDefaultsCount > 0 && (
+                          <button
+                            type="button"
+                            disabled={courseBusy}
+                            onClick={() => void handleRestoreDefaults()}
+                            className="h-8 px-2.5 rounded-md border border-slate-700 text-xs text-slate-300 hover:bg-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Restaurar sugeridos</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setManageCoursesOpen(false);
+                            setEditingCourseId(null);
+                            setConfirmDeleteCourseId(null);
+                            setCourseActionError(null);
+                          }}
+                          aria-label="Cerrar editor de cursos"
+                          className="h-8 w-8 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800 inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {courseActionError && (
+                      <div className="px-3 py-2 rounded-md bg-red-950/60 border border-red-800/70 text-xs text-red-300">
+                        {courseActionError}
+                      </div>
+                    )}
+
+                    {/* Agregar nuevo curso rápido */}
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        maxLength={160}
+                        value={newCourseDraft}
+                        onChange={(e) => {
+                          setNewCourseDraft(e.target.value);
+                          setCourseActionError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            void handleQuickAddCourseFromManager();
+                          }
+                        }}
+                        placeholder={`Agregar nuevo curso a ${AREA_META[studyForm.area].shortLabel}...`}
+                        className="flex-1 min-w-0 h-9 px-3 rounded-lg bg-[#111827] border border-slate-700/90 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-400/70 focus:border-sky-400"
+                      />
+                      <button
+                        type="button"
+                        disabled={courseBusy || !newCourseDraft.trim()}
+                        onClick={() => void handleQuickAddCourseFromManager()}
+                        className="h-9 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-medium text-slate-100 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Agregar</span>
+                      </button>
+                    </div>
+
+                    {/* Lista editable de cursos del área */}
+                    {areaCourses.length === 0 ? (
+                      <p className="text-xs text-slate-500 py-2">
+                        No quedan cursos en esta área. Agrega uno arriba o restaura los sugeridos.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-slate-800/80 max-h-60 overflow-y-auto">
+                        {areaCourses.map((courseItem) => {
+                          const isEditingRow = editingCourseId === courseItem.id;
+                          const isDeletingRow = confirmDeleteCourseId === courseItem.id;
+                          const isSelected =
+                            courseItem.name.toLowerCase() === studyForm.course.trim().toLowerCase();
+
+                          return (
+                            <div
+                              key={courseItem.id}
+                              className="py-2 flex items-center justify-between gap-2"
+                            >
+                              {isEditingRow ? (
+                                <div className="flex-1 flex items-center gap-1.5">
+                                  <input
+                                    type="text"
+                                    maxLength={160}
+                                    value={editingCourseDraft}
+                                    onChange={(e) => setEditingCourseDraft(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        void handleSaveCourseEdit(courseItem);
+                                      } else if (e.key === 'Escape') {
+                                        e.preventDefault();
+                                        setEditingCourseId(null);
+                                        setCourseActionError(null);
+                                      }
+                                    }}
+                                    autoFocus
+                                    aria-label={`Renombrar curso ${courseItem.name}`}
+                                    className="flex-1 min-w-0 h-9 px-2.5 rounded-md bg-[#111827] border border-sky-400/70 text-xs text-slate-100 focus:outline-none"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={courseBusy}
+                                    onClick={() => void handleSaveCourseEdit(courseItem)}
+                                    aria-label="Guardar cambio de nombre"
+                                    className="h-9 px-2.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-medium inline-flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>Guardar</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingCourseId(null);
+                                      setCourseActionError(null);
+                                    }}
+                                    aria-label="Cancelar edición"
+                                    className="h-9 px-2 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800 cursor-pointer"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setStudyForm((p) => ({ ...p, course: courseItem.name }))
+                                    }
+                                    className={`flex-1 min-w-0 text-left text-xs sm:text-sm truncate cursor-pointer transition-colors ${
+                                      isSelected
+                                        ? 'text-sky-300 font-medium'
+                                        : 'text-slate-200 hover:text-sky-300'
+                                    }`}
+                                  >
+                                    {courseItem.name}
+                                  </button>
+
+                                  {isDeletingRow ? (
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <button
+                                        type="button"
+                                        disabled={courseBusy}
+                                        onClick={() => void handleConfirmCourseDelete(courseItem)}
+                                        className="h-8 px-2.5 rounded-md bg-red-500/20 hover:bg-red-500/30 text-red-300 text-xs font-medium disabled:opacity-50 cursor-pointer"
+                                      >
+                                        Eliminar
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteCourseId(null)}
+                                        className="h-8 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs cursor-pointer"
+                                      >
+                                        Cancelar
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleStartCourseEdit(courseItem)}
+                                        aria-label={`Editar ${courseItem.name}`}
+                                        className="h-8 px-2 rounded-md text-xs text-slate-400 hover:text-sky-300 hover:bg-slate-800 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                        <span className="hidden sm:inline">Editar</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingCourseId(null);
+                                          setCourseActionError(null);
+                                          setConfirmDeleteCourseId(courseItem.id);
+                                        }}
+                                        aria-label={`Eliminar ${courseItem.name}`}
+                                        className="h-8 px-2 rounded-md text-xs text-slate-400 hover:text-red-400 hover:bg-slate-800 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                        <span className="hidden sm:inline">Eliminar</span>
+                                      </button>
+                                    </div>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Capítulos y temas */}
                 <div>

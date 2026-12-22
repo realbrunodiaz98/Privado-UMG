@@ -5,6 +5,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   query,
   serverTimestamp,
@@ -15,13 +16,14 @@ import {
 } from 'firebase/firestore';
 import { OperationType, db, handleFirestoreError } from '../firebase';
 import {
+  CourseItem,
+  DEFAULT_COURSES_BY_AREA,
   JobSearchEntry,
   STUDY_AREAS,
   StudyArea,
   StudySessionEntry,
 } from '../types/study';
 import { getTodayISO } from '../utils/analytics';
-import { CustomCoursesMap } from '../utils/storage';
 
 // Blueprint-synchronized validation constants
 const MAX_ID_LEN = 128;
@@ -77,8 +79,24 @@ function toIsoTimestamp(value: unknown): string {
   return new Date().toISOString();
 }
 
+function sortCourses(items: CourseItem[]): CourseItem[] {
+  const areaOrder = (area: StudyArea) => STUDY_AREAS.indexOf(area);
+  const defaultOrder = (area: StudyArea, name: string) => {
+    const idx = DEFAULT_COURSES_BY_AREA[area].indexOf(name);
+    return idx === -1 ? 999 : idx;
+  };
+  return [...items].sort((a, b) => {
+    const areaDiff = areaOrder(a.area) - areaOrder(b.area);
+    if (areaDiff !== 0) return areaDiff;
+    const defDiff = defaultOrder(a.area, a.name) - defaultOrder(b.area, b.name);
+    if (defDiff !== 0) return defDiff;
+    return a.name.localeCompare(b.name, 'es');
+  });
+}
+
 /**
- * Ensures the Master Gate parent document `/users/{uid}` exists before subcollection writes.
+ * Ensures the Master Gate parent document `/users/{uid}` exists before subcollection writes,
+ * and seeds the editable default courses catalog once per account (`coursesSeeded: true`).
  */
 export async function ensureUserWorkspace(
   uid: string,
@@ -91,13 +109,72 @@ export async function ensureUserWorkspace(
   try {
     const snap = await getDoc(ref);
     if (!snap.exists()) {
-      await setDoc(ref, {
+      const batch = writeBatch(db);
+      batch.set(ref, {
         uid,
         displayName: safeName,
+        coursesSeeded: true,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-    } else if (safeName && snap.data().displayName !== safeName) {
+      for (const area of STUDY_AREAS) {
+        for (const defaultName of DEFAULT_COURSES_BY_AREA[area]) {
+          const courseId = generateSafeDocId('course');
+          batch.set(doc(db, 'users', uid, 'customCourses', courseId), {
+            uid,
+            area,
+            name: defaultName,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      await batch.commit();
+      return;
+    }
+
+    const data = snap.data();
+    const needsSeed = data.coursesSeeded !== true;
+    const needsNameUpdate = Boolean(safeName && data.displayName !== safeName);
+
+    if (needsSeed) {
+      const existingSnap = await getDocs(
+        query(collection(db, 'users', uid, 'customCourses'), where('uid', '==', uid))
+      );
+      const existingKeys = new Set<string>();
+      for (const docSnap of existingSnap.docs) {
+        const d = docSnap.data();
+        const area = sanitizeArea(String(d.area ?? ''));
+        const name = clampString(String(d.name ?? ''), MAX_COURSE_LEN);
+        if (name) existingKeys.add(`${area}::${name.toLowerCase()}`);
+      }
+
+      const batch = writeBatch(db);
+      const userUpdate: Record<string, unknown> = {
+        coursesSeeded: true,
+        updatedAt: serverTimestamp(),
+      };
+      if (needsNameUpdate) {
+        userUpdate.displayName = safeName;
+      }
+      batch.update(ref, userUpdate);
+
+      for (const area of STUDY_AREAS) {
+        for (const defaultName of DEFAULT_COURSES_BY_AREA[area]) {
+          const key = `${area}::${defaultName.toLowerCase()}`;
+          if (existingKeys.has(key)) continue;
+          const courseId = generateSafeDocId('course');
+          batch.set(doc(db, 'users', uid, 'customCourses', courseId), {
+            uid,
+            area,
+            name: defaultName,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      await batch.commit();
+    } else if (needsNameUpdate) {
       await updateDoc(ref, {
         displayName: safeName,
         updatedAt: serverTimestamp(),
@@ -111,7 +188,7 @@ export async function ensureUserWorkspace(
 export interface CloudSubscriptionCallbacks {
   onStudySessions: (sessions: StudySessionEntry[]) => void;
   onJobLogs: (logs: JobSearchEntry[]) => void;
-  onCustomCourses: (courses: CustomCoursesMap) => void;
+  onCourses: (courses: CourseItem[]) => void;
   onError: (error: Error) => void;
 }
 
@@ -187,20 +264,19 @@ export function subscribeToUserData(
   const unsubCourses = onSnapshot(
     query(collection(db, 'users', uid, 'customCourses'), where('uid', '==', uid)),
     (snapshot) => {
-      const map: CustomCoursesMap = {
-        'Diseño Mecánico': [],
-        'Conversión de Energía': [],
-        'Procesos de Fabricación': [],
-      };
+      const items: CourseItem[] = [];
       for (const docSnap of snapshot.docs) {
         const d = docSnap.data();
         const area = sanitizeArea(String(d.area ?? ''));
         const name = clampString(String(d.name ?? ''), MAX_COURSE_LEN);
-        if (name && !map[area].some((c) => c.toLowerCase() === name.toLowerCase())) {
-          map[area].push(name);
-        }
+        if (!name) continue;
+        items.push({
+          id: docSnap.id,
+          area,
+          name,
+        });
       }
-      callbacks.onCustomCourses(map);
+      callbacks.onCourses(sortCourses(items));
     },
     (error) => {
       try {
@@ -337,13 +413,13 @@ export async function deleteJobLogInCloud(uid: string, id: string): Promise<void
   }
 }
 
-export async function createCustomCourseInCloud(
+export async function createCourseInCloud(
   uid: string,
   area: StudyArea,
   courseName: string
-): Promise<void> {
+): Promise<string | null> {
   const safeName = clampString(courseName, MAX_COURSE_LEN);
-  if (!safeName) return;
+  if (!safeName) return null;
 
   const id = generateSafeDocId('course');
   const path = `users/${uid}/customCourses/${id}`;
@@ -354,22 +430,124 @@ export async function createCustomCourseInCloud(
       area: sanitizeArea(area),
       name: safeName,
       createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
     });
+    return id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
 
+export async function updateCourseInCloud(
+  uid: string,
+  courseId: string,
+  newName: string
+): Promise<void> {
+  const safeName = clampString(newName, MAX_COURSE_LEN);
+  if (!safeName) return;
+
+  const path = `users/${uid}/customCourses/${courseId}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'customCourses', courseId), {
+      name: safeName,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCourseInCloud(
+  uid: string,
+  courseId: string
+): Promise<void> {
+  const path = `users/${uid}/customCourses/${courseId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'customCourses', courseId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function renameCourseInCloudSessions(
+  uid: string,
+  area: StudyArea,
+  oldName: string,
+  newName: string,
+  sessions: StudySessionEntry[]
+): Promise<void> {
+  const safeNewName = clampString(newName, MAX_COURSE_LEN);
+  const oldKey = oldName.trim().toLowerCase();
+  if (!safeNewName || !oldKey) return;
+
+  const matching = sessions.filter(
+    (s) => s.area === area && s.course.trim().toLowerCase() === oldKey
+  );
+  if (matching.length === 0) return;
+
+  const CHUNK_SIZE = 400;
+  try {
+    for (let i = 0; i < matching.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      for (const s of matching.slice(i, i + CHUNK_SIZE)) {
+        batch.update(doc(db, 'users', uid, 'studySessions', s.id), {
+          course: safeNewName,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${uid}/studySessions`);
+  }
+}
+
+export async function restoreDefaultCoursesInCloud(
+  uid: string,
+  area: StudyArea,
+  existingCourses: CourseItem[]
+): Promise<number> {
+  const safeArea = sanitizeArea(area);
+  const existingKeys = new Set(
+    existingCourses
+      .filter((c) => c.area === safeArea)
+      .map((c) => c.name.trim().toLowerCase())
+  );
+
+  const missing = DEFAULT_COURSES_BY_AREA[safeArea].filter(
+    (name) => !existingKeys.has(name.toLowerCase())
+  );
+  if (missing.length === 0) return 0;
+
+  try {
+    const batch = writeBatch(db);
+    for (const name of missing) {
+      const id = generateSafeDocId('course');
+      batch.set(doc(db, 'users', uid, 'customCourses', id), {
+        uid,
+        area: safeArea,
+        name,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    return missing.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `users/${uid}/customCourses`);
+  }
+}
+
 /**
- * Uploads local study sessions, job logs, and custom courses into the authenticated user's
- * Firestore workspace in chunked atomic batches.
+ * Uploads local study sessions, job logs, and non-duplicate local courses into the
+ * authenticated user's Firestore workspace in chunked atomic batches.
  */
 export async function migrateLocalDataToCloud(
   uid: string,
   displayName: string,
   localStudy: StudySessionEntry[],
   localJobs: JobSearchEntry[],
-  localCourses: CustomCoursesMap
+  localCourses: CourseItem[]
 ): Promise<number> {
   await ensureUserWorkspace(uid, displayName);
 
@@ -419,10 +597,25 @@ export async function migrateLocalDataToCloud(
     });
   }
 
-  for (const area of STUDY_AREAS) {
-    for (const name of localCourses[area] ?? []) {
-      const safeName = clampString(name, MAX_COURSE_LEN);
+  if (localCourses.length > 0) {
+    const existingSnap = await getDocs(
+      query(collection(db, 'users', uid, 'customCourses'), where('uid', '==', uid))
+    );
+    const existingKeys = new Set<string>();
+    for (const docSnap of existingSnap.docs) {
+      const d = docSnap.data();
+      const area = sanitizeArea(String(d.area ?? ''));
+      const name = clampString(String(d.name ?? ''), MAX_COURSE_LEN);
+      if (name) existingKeys.add(`${area}::${name.toLowerCase()}`);
+    }
+
+    for (const item of localCourses) {
+      const area = sanitizeArea(item.area);
+      const safeName = clampString(item.name, MAX_COURSE_LEN);
       if (!safeName) continue;
+      const key = `${area}::${safeName.toLowerCase()}`;
+      if (existingKeys.has(key)) continue;
+      existingKeys.add(key);
       const id = generateSafeDocId('course');
       writes.push({
         ref: doc(db, 'users', uid, 'customCourses', id),
@@ -431,6 +624,7 @@ export async function migrateLocalDataToCloud(
           area,
           name: safeName,
           createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
         },
       });
     }

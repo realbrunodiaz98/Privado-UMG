@@ -19,18 +19,28 @@ import { DailyLogForm, LogFormMode } from './components/DailyLogForm';
 import { HistoryTable } from './components/HistoryTable';
 import { auth, googleProvider } from './firebase';
 import {
-  createCustomCourseInCloud,
+  createCourseInCloud,
   createJobLogInCloud,
   createStudySessionInCloud,
+  deleteCourseInCloud,
   deleteJobLogInCloud,
   deleteStudySessionInCloud,
   ensureUserWorkspace,
   migrateLocalDataToCloud,
+  renameCourseInCloudSessions,
+  restoreDefaultCoursesInCloud,
   subscribeToUserData,
+  updateCourseInCloud,
   updateJobLogInCloud,
   updateStudySessionInCloud,
 } from './services/firestoreSync';
-import { JobSearchEntry, StudyArea, StudySessionEntry } from './types/study';
+import {
+  CourseItem,
+  DEFAULT_COURSES_BY_AREA,
+  JobSearchEntry,
+  StudyArea,
+  StudySessionEntry,
+} from './types/study';
 import {
   calculateAreaDiagnostics,
   calculateCourseDiagnostics,
@@ -39,11 +49,11 @@ import {
 } from './utils/analytics';
 import { exportEntriesToCSV, exportStandaloneHTML } from './utils/exporters';
 import {
-  CustomCoursesMap,
   createSampleData,
-  loadCustomCourses,
+  generateLocalCourseId,
+  loadCourseCatalog,
   loadStoredData,
-  saveCustomCourses,
+  saveCourseCatalog,
   saveJobLogs,
   saveStudySessions,
 } from './utils/storage';
@@ -55,12 +65,6 @@ const SECTION_LABELS: Record<ActiveSection, string> = {
   'study-log': 'Registro de Estudio',
   'job-log': 'Búsqueda de Empleo Remoto',
   history: 'Historial de Sesiones',
-};
-
-const EMPTY_CUSTOM_COURSES: CustomCoursesMap = {
-  'Diseño Mecánico': [],
-  'Conversión de Energía': [],
-  'Procesos de Fabricación': [],
 };
 
 function generateLocalId(prefix: string): string {
@@ -89,15 +93,12 @@ export default function App() {
     initialLocal.studySessions
   );
   const [localJobLogs, setLocalJobLogs] = useState<JobSearchEntry[]>(initialLocal.jobLogs);
-  const [localCustomCourses, setLocalCustomCourses] = useState<CustomCoursesMap>(() =>
-    loadCustomCourses()
-  );
+  const [localCourses, setLocalCourses] = useState<CourseItem[]>(() => loadCourseCatalog());
 
   // Cloud State (active when signed in)
   const [cloudStudySessions, setCloudStudySessions] = useState<StudySessionEntry[]>([]);
   const [cloudJobLogs, setCloudJobLogs] = useState<JobSearchEntry[]>([]);
-  const [cloudCustomCourses, setCloudCustomCourses] =
-    useState<CustomCoursesMap>(EMPTY_CUSTOM_COURSES);
+  const [cloudCourses, setCloudCourses] = useState<CourseItem[]>([]);
 
   const [editingStudy, setEditingStudy] = useState<StudySessionEntry | null>(null);
   const [editingJob, setEditingJob] = useState<JobSearchEntry | null>(null);
@@ -112,8 +113,8 @@ export default function App() {
   }, [localJobLogs]);
 
   useEffect(() => {
-    saveCustomCourses(localCustomCourses);
-  }, [localCustomCourses]);
+    saveCourseCatalog(localCourses);
+  }, [localCourses]);
 
   // Listen to Firebase Auth state
   useEffect(() => {
@@ -124,7 +125,7 @@ export default function App() {
       if (!firebaseUser) {
         setCloudStudySessions([]);
         setCloudJobLogs([]);
-        setCloudCustomCourses(EMPTY_CUSTOM_COURSES);
+        setCloudCourses([]);
         setCloudLoading(false);
       }
     });
@@ -158,9 +159,9 @@ export default function App() {
               setCloudLoading(false);
             }
           },
-          onCustomCourses: (courses) => {
+          onCourses: (items) => {
             if (!cancelled) {
-              setCloudCustomCourses(courses);
+              setCloudCourses(items);
             }
           },
           onError: (err) => {
@@ -199,7 +200,7 @@ export default function App() {
   const isCloudMode = Boolean(user);
   const studySessions = isCloudMode ? cloudStudySessions : localStudySessions;
   const jobLogs = isCloudMode ? cloudJobLogs : localJobLogs;
-  const customCourses = isCloudMode ? cloudCustomCourses : localCustomCourses;
+  const courses = isCloudMode ? cloudCourses : localCourses;
 
   const localRealStudyCount = useMemo(
     () => localStudySessions.filter((s) => !s.isDemo).length,
@@ -278,12 +279,11 @@ export default function App() {
         user.displayName || '',
         localStudySessions,
         localJobLogs,
-        localCustomCourses
+        localCourses
       );
       // Clear local non-demo copies once confirmed in Firestore so they aren't migrated twice
       setLocalStudySessions([]);
       setLocalJobLogs([]);
-      setLocalCustomCourses(EMPTY_CUSTOM_COURSES);
       setSyncNotice(
         `Se subieron ${count} registros locales a tu cuenta en la nube. Ya puedes verlos desde tu celular.`
       );
@@ -409,31 +409,133 @@ export default function App() {
     setActiveSection('job-log');
   };
 
-  const handleAddCustomCourse = async (area: StudyArea, courseName: string) => {
+  const handleAddCourse = async (area: StudyArea, courseName: string): Promise<boolean> => {
     const trimmed = courseName.trim();
-    if (!trimmed) return;
+    if (!trimmed) return false;
 
+    const alreadyExists = courses.some(
+      (c) => c.area === area && c.name.trim().toLowerCase() === trimmed.toLowerCase()
+    );
+    if (alreadyExists) return false;
+
+    setCloudError(null);
     if (user) {
-      const existing = cloudCustomCourses[area] ?? [];
-      if (existing.some((c) => c.toLowerCase() === trimmed.toLowerCase())) return;
       try {
-        await createCustomCourseInCloud(user.uid, area, trimmed);
+        await createCourseInCloud(user.uid, area, trimmed);
+        return true;
       } catch {
-        // Non-blocking error; course is still saved in the session document itself
+        setCloudError('No se pudo guardar el curso en la nube.');
+        return false;
+      }
+    }
+
+    setLocalCourses((prev) => [
+      ...prev,
+      { id: generateLocalCourseId(), area, name: trimmed },
+    ]);
+    return true;
+  };
+
+  const handleEditCourse = async (courseId: string, newName: string): Promise<boolean> => {
+    const trimmed = newName.trim();
+    if (!trimmed) return false;
+
+    const target = courses.find((c) => c.id === courseId);
+    if (!target) return false;
+
+    if (target.name === trimmed) return true;
+
+    const duplicate = courses.some(
+      (c) =>
+        c.id !== courseId &&
+        c.area === target.area &&
+        c.name.trim().toLowerCase() === trimmed.toLowerCase()
+    );
+    if (duplicate) return false;
+
+    setCloudError(null);
+    if (user) {
+      try {
+        await updateCourseInCloud(user.uid, courseId, trimmed);
+        await renameCourseInCloudSessions(
+          user.uid,
+          target.area,
+          target.name,
+          trimmed,
+          cloudStudySessions
+        );
+      } catch {
+        setCloudError('No se pudo renombrar el curso en la nube.');
+        return false;
+      }
+    } else {
+      const oldKey = target.name.trim().toLowerCase();
+      setLocalCourses((prev) =>
+        prev.map((item) => (item.id === courseId ? { ...item, name: trimmed } : item))
+      );
+      setLocalStudySessions((prev) =>
+        prev.map((s) =>
+          s.area === target.area && s.course.trim().toLowerCase() === oldKey
+            ? { ...s, course: trimmed }
+            : s
+        )
+      );
+    }
+
+    setEditingStudy((prev) =>
+      prev &&
+      prev.area === target.area &&
+      prev.course.trim().toLowerCase() === target.name.trim().toLowerCase()
+        ? { ...prev, course: trimmed }
+        : prev
+    );
+    return true;
+  };
+
+  const handleDeleteCourse = async (courseId: string): Promise<void> => {
+    setCloudError(null);
+    if (user) {
+      try {
+        await deleteCourseInCloud(user.uid, courseId);
+      } catch {
+        setCloudError('No se pudo eliminar el curso en la nube.');
       }
       return;
     }
 
-    setLocalCustomCourses((prev) => {
-      const existing = prev[area] ?? [];
-      if (existing.some((c) => c.toLowerCase() === trimmed.toLowerCase())) {
-        return prev;
+    setLocalCourses((prev) => prev.filter((item) => item.id !== courseId));
+  };
+
+  const handleRestoreDefaultCourses = async (area: StudyArea): Promise<number> => {
+    setCloudError(null);
+    if (user) {
+      try {
+        return await restoreDefaultCoursesInCloud(user.uid, area, cloudCourses);
+      } catch {
+        setCloudError('No se pudieron restaurar los cursos sugeridos en la nube.');
+        return 0;
       }
-      return {
-        ...prev,
-        [area]: [trimmed, ...existing],
-      };
-    });
+    }
+
+    const existingKeys = new Set(
+      localCourses
+        .filter((c) => c.area === area)
+        .map((c) => c.name.trim().toLowerCase())
+    );
+    const missing = DEFAULT_COURSES_BY_AREA[area].filter(
+      (name) => !existingKeys.has(name.toLowerCase())
+    );
+    if (missing.length === 0) return 0;
+
+    setLocalCourses((prev) => [
+      ...prev,
+      ...missing.map((name) => ({
+        id: generateLocalCourseId(),
+        area,
+        name,
+      })),
+    ]);
+    return missing.length;
   };
 
   const handleLoadSampleData = async () => {
@@ -446,7 +548,7 @@ export default function App() {
           user.displayName || '',
           sample.studySessions.map((s) => ({ ...s, isDemo: false })),
           sample.jobLogs.map((j) => ({ ...j, isDemo: false })),
-          EMPTY_CUSTOM_COURSES
+          []
         );
       } catch {
         setCloudError('No se pudieron cargar los datos de ejemplo en la nube.');
@@ -842,7 +944,7 @@ export default function App() {
                   onModeChange={handleSwitchLogMode}
                   studySessions={studySessions}
                   jobLogs={jobLogs}
-                  customCourses={customCourses}
+                  courses={courses}
                   weeklyPlan={weeklyPlan}
                   editingStudy={editingStudy}
                   editingJob={editingJob}
@@ -854,7 +956,10 @@ export default function App() {
                   }}
                   onSelectEditStudy={handleEditStudy}
                   onSelectEditJob={handleEditJob}
-                  onAddCustomCourse={handleAddCustomCourse}
+                  onAddCourse={handleAddCourse}
+                  onEditCourse={handleEditCourse}
+                  onDeleteCourse={handleDeleteCourse}
+                  onRestoreDefaultCourses={handleRestoreDefaultCourses}
                 />
               )}
 

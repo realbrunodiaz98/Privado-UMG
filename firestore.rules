@@ -73,12 +73,13 @@ service cloud.firestore {
 
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'coursesSeeded', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.uid == request.auth.uid
         && data.uid == userId
         && data.displayName is string
         && data.displayName.size() <= 120
+        && (!('coursesSeeded' in data) || data.coursesSeeded is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -177,7 +178,7 @@ service cloud.firestore {
 
     function isValidCustomCourse(data, userId) {
       return data.keys().hasAll(['uid', 'area', 'name', 'createdAt'])
-        && data.keys().hasOnly(['uid', 'area', 'name', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'area', 'name', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.uid == request.auth.uid
         && data.uid == userId
@@ -185,7 +186,8 @@ service cloud.firestore {
         && data.name is string
         && data.name.size() >= 1
         && data.name.size() <= 160
-        && data.createdAt is timestamp;
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
     // =========================================================================
@@ -206,7 +208,7 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'coursesSeeded', 'updatedAt']);
 
       allow delete: if false;
 
@@ -302,9 +304,18 @@ service cloud.firestore {
           && isValidId(courseId)
           && isValidCustomCourse(incoming(), userId)
           && incoming().createdAt == request.time
+          && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time)
           && hasParentWorkspace(userId);
 
-        allow update: if false;
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(courseId)
+          && isValidCustomCourse(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().area == existing().area
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+          && parentWorkspaceExists(userId);
 
         allow delete: if isVerifiedOwner(userId)
           && isValidId(courseId)

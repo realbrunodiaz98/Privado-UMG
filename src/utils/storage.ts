@@ -1,4 +1,5 @@
 import {
+  CourseItem,
   DEFAULT_COURSES_BY_AREA,
   JobSearchEntry,
   STUDY_AREAS,
@@ -10,17 +11,8 @@ import { addDaysISO, getTodayISO } from './analytics';
 const LEGACY_LOGS_KEY = 'privado_im_study_logs_v1';
 const STUDY_SESSIONS_KEY = 'privado_im_study_sessions_v2';
 const JOB_LOGS_KEY = 'privado_im_job_logs_v2';
-const CUSTOM_COURSES_STORAGE_KEY = 'privado_im_custom_courses_v1';
-
-export type CustomCoursesMap = Record<StudyArea, string[]>;
-
-function emptyCustomCourses(): CustomCoursesMap {
-  return {
-    'Diseño Mecánico': [],
-    'Conversión de Energía': [],
-    'Procesos de Fabricación': [],
-  };
-}
+const LEGACY_CUSTOM_COURSES_KEY = 'privado_im_custom_courses_v1';
+const COURSES_CATALOG_KEY = 'privado_im_courses_catalog_v2';
 
 function normalizeStoredArea(area: string | undefined): StudyArea {
   if (area === 'Conservación de Energía' || area === 'Conversión de Energía') {
@@ -30,6 +22,21 @@ function normalizeStoredArea(area: string | undefined): StudyArea {
     return area as StudyArea;
   }
   return 'Diseño Mecánico';
+}
+
+export function generateLocalCourseId(seed?: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `course_${crypto.randomUUID().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  }
+  return `course_${Date.now()}_${seed ?? Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function buildDefaultCoursesForArea(area: StudyArea): CourseItem[] {
+  return DEFAULT_COURSES_BY_AREA[area].map((name, idx) => ({
+    id: generateLocalCourseId(`${idx}`),
+    area,
+    name,
+  }));
 }
 
 interface LegacyLogEntry {
@@ -171,60 +178,86 @@ export function saveJobLogs(entries: JobSearchEntry[]): void {
   }
 }
 
-export function loadCustomCourses(): CustomCoursesMap {
+/**
+ * Loads the editable course catalog from LocalStorage.
+ * Seeds defaults (plus any legacy custom courses) once on first load so deletions persist.
+ */
+export function loadCourseCatalog(): CourseItem[] {
   try {
-    const raw = window.localStorage.getItem(CUSTOM_COURSES_STORAGE_KEY);
-    if (!raw) return emptyCustomCourses();
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const result = emptyCustomCourses();
-    for (const [rawArea, list] of Object.entries(parsed)) {
-      if (!Array.isArray(list)) continue;
-      const targetArea = normalizeStoredArea(rawArea);
-      for (const item of list) {
-        if (typeof item === 'string' && !result[targetArea].includes(item)) {
-          result[targetArea].push(item);
+    const rawCatalog = window.localStorage.getItem(COURSES_CATALOG_KEY);
+    if (rawCatalog !== null) {
+      const parsed = JSON.parse(rawCatalog);
+      if (!Array.isArray(parsed)) return [];
+      const seen = new Set<string>();
+      const items: CourseItem[] = [];
+      for (const entry of parsed) {
+        if (!entry || typeof entry.name !== 'string') continue;
+        const name = entry.name.trim();
+        if (!name) continue;
+        const area = normalizeStoredArea(typeof entry.area === 'string' ? entry.area : undefined);
+        const key = `${area}::${name.toLowerCase()}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        items.push({
+          id: typeof entry.id === 'string' && entry.id.trim() ? entry.id : generateLocalCourseId(),
+          area,
+          name,
+        });
+      }
+      return items;
+    }
+
+    // First-time initialization: seed defaults + migrate any legacy custom courses
+    const seeded: CourseItem[] = [];
+    const seen = new Set<string>();
+    const addUnique = (area: StudyArea, name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      const key = `${area}::${trimmed.toLowerCase()}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      seeded.push({
+        id: generateLocalCourseId(),
+        area,
+        name: trimmed,
+      });
+    };
+
+    const rawLegacyCustom = window.localStorage.getItem(LEGACY_CUSTOM_COURSES_KEY);
+    if (rawLegacyCustom) {
+      try {
+        const parsedLegacy = JSON.parse(rawLegacyCustom) as Record<string, unknown>;
+        for (const [rawArea, list] of Object.entries(parsedLegacy)) {
+          if (!Array.isArray(list)) continue;
+          const targetArea = normalizeStoredArea(rawArea);
+          for (const item of list) {
+            if (typeof item === 'string') addUnique(targetArea, item);
+          }
         }
+      } catch {
+        // Ignore malformed legacy custom courses
       }
     }
-    return result;
+
+    for (const area of STUDY_AREAS) {
+      for (const defaultName of DEFAULT_COURSES_BY_AREA[area]) {
+        addUnique(area, defaultName);
+      }
+    }
+
+    saveCourseCatalog(seeded);
+    return seeded;
   } catch {
-    return emptyCustomCourses();
+    return STUDY_AREAS.flatMap((area) => buildDefaultCoursesForArea(area));
   }
 }
 
-export function saveCustomCourses(map: CustomCoursesMap): void {
+export function saveCourseCatalog(items: CourseItem[]): void {
   try {
-    window.localStorage.setItem(CUSTOM_COURSES_STORAGE_KEY, JSON.stringify(map));
+    window.localStorage.setItem(COURSES_CATALOG_KEY, JSON.stringify(items));
   } catch {
     // Ignore storage quota errors gracefully
   }
-}
-
-export function getMergedCoursesForArea(
-  area: StudyArea,
-  customCourses: CustomCoursesMap,
-  entries: StudySessionEntry[]
-): string[] {
-  const seen = new Set<string>();
-  const ordered: string[] = [];
-
-  const pushUnique = (name: string) => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    const key = trimmed.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      ordered.push(trimmed);
-    }
-  };
-
-  for (const c of customCourses[area] ?? []) pushUnique(c);
-  for (const e of entries) {
-    if (e.area === area) pushUnique(e.course);
-  }
-  for (const c of DEFAULT_COURSES_BY_AREA[area]) pushUnique(c);
-
-  return ordered;
 }
 
 /**

@@ -72,6 +72,12 @@ export const DEFAULT_COURSES_BY_AREA: Record<StudyArea, string[]> = {
 export const WEEKLY_STUDY_GOAL_HOURS = 40;
 export const WEEKLY_JOB_GOAL_HOURS = 10;
 
+export interface CourseItem {
+  id: string;
+  area: StudyArea;
+  name: string;
+}
+
 export interface StudySessionEntry {
   id: string;
   date: string; // YYYY-MM-DD (local date)

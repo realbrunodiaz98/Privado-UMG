@@ -17,6 +17,10 @@
           "description": "Optional short display name for the header.",
           "maxLength": 120
         },
+        "coursesSeeded": {
+          "type": "boolean",
+          "description": "Whether default courses have been initialized into the user's editable course catalog."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -202,6 +206,11 @@
           "type": "string",
           "format": "date-time",
           "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional server timestamp when the course name was edited."
         }
       },
       "required": ["uid", "area", "name", "createdAt"]
