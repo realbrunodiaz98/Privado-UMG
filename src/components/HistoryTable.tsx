@@ -308,7 +308,7 @@ export const HistoryTable: React.FC<HistoryTableProps> = ({
                             {entry.topics || '—'}
                           </div>
                           {entry.notes && (
-                            <div className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+                            <div className="text-xs text-slate-400 mt-1.5 leading-relaxed whitespace-pre-line">
                               Nota: {entry.notes}
                             </div>
                           )}

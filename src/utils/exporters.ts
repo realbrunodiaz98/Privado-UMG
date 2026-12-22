@@ -275,8 +275,8 @@ export function exportStandaloneHTML(
           </div>
         </div>
         <div class="full">
-          <label class="label" for="s-notes">Notas u obstáculos</label>
-          <textarea id="s-notes" rows="3" placeholder="Ej. Me trabé en el área neta de esfuerzo"></textarea>
+          <label class="label" for="s-notes">Notas u obstáculos de la sesión</label>
+          <textarea id="s-notes" rows="8" maxlength="2000" style="min-height:190px;resize:vertical;line-height:1.6;" placeholder="Escribe aquí tus notas de estudio, fórmulas clave o temas por repasar..."></textarea>
         </div>
         <div class="full" style="display:flex;justify-content:flex-end;">
           <button type="submit" class="btn">Guardar sesión de estudio</button>

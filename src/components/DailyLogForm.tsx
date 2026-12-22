@@ -754,19 +754,25 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
 
                 {/* Notas u obstáculos */}
                 <div className="pt-4 border-t border-slate-800/80">
-                  <label
-                    htmlFor="study-notes"
-                    className="block text-xs font-medium text-slate-300 mb-1.5"
-                  >
-                    Notas u obstáculos de la sesión
-                  </label>
+                  <div className="flex items-baseline justify-between gap-2 mb-1.5">
+                    <label
+                      htmlFor="study-notes"
+                      className="block text-xs font-medium text-slate-300"
+                    >
+                      Notas u obstáculos de la sesión
+                    </label>
+                    <span className="text-xs font-mono-tabular text-slate-500">
+                      {studyForm.notes.length} / 2000
+                    </span>
+                  </div>
                   <textarea
                     id="study-notes"
-                    rows={3}
+                    rows={8}
+                    maxLength={2000}
                     value={studyForm.notes}
                     onChange={(e) => setStudyForm((p) => ({ ...p, notes: e.target.value }))}
-                    placeholder="Ej. Me dio mucha hambre antes de terminar; me trabé calculando el área neta de esfuerzo..."
-                    className="w-full px-3 py-2.5 rounded-lg bg-[#0B1120] border border-slate-700/90 text-slate-100 text-sm placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-400/70 focus:border-sky-400 resize-y"
+                    placeholder="Escribe aquí tus notas de estudio, fórmulas clave, errores detectados o temas por repasar (admite varios párrafos)..."
+                    className="w-full min-h-[200px] px-3.5 py-3 rounded-lg bg-[#0B1120] border border-slate-700/90 text-slate-100 text-sm leading-relaxed placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-sky-400/70 focus:border-sky-400 resize-y"
                   />
                 </div>
 

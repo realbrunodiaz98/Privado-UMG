@@ -604,7 +604,9 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                     <span aria-hidden="true">·</span>
                     <span className="font-mono-tabular">Sesión #{item.sessionNumber}</span>
                   </div>
-                  <p className="text-sm text-slate-200 mt-1 leading-relaxed">{item.notes}</p>
+                  <p className="text-sm text-slate-200 mt-1 leading-relaxed whitespace-pre-line">
+                    {item.notes}
+                  </p>
                 </div>
               ))}
             </div>
