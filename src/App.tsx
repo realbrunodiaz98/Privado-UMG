@@ -31,13 +31,18 @@ import {
   restoreDefaultCoursesInCloud,
   subscribeToUserData,
   updateCourseInCloud,
+  updateCourseStatusInCloud,
   updateJobLogInCloud,
   updateStudySessionInCloud,
 } from './services/firestoreSync';
 import {
+  AREA_META,
   CourseItem,
-  DEFAULT_COURSES_BY_AREA,
+  CourseStatus,
   JobSearchEntry,
+  MILESTONE_MASTERS_START_ISO,
+  OFFICIAL_COURSES_BY_AREA,
+  STUDY_AREAS,
   StudyArea,
   StudySessionEntry,
 } from './types/study';
@@ -46,6 +51,7 @@ import {
   calculateCourseDiagnostics,
   calculateStreaks,
   calculateWeeklyPlan,
+  daysUntilISO,
 } from './utils/analytics';
 import { exportEntriesToCSV, exportStandaloneHTML } from './utils/exporters';
 import {
@@ -431,9 +437,25 @@ export default function App() {
 
     setLocalCourses((prev) => [
       ...prev,
-      { id: generateLocalCourseId(), area, name: trimmed },
+      { id: generateLocalCourseId(), area, name: trimmed, status: 'Pendiente' },
     ]);
     return true;
+  };
+
+  const handleCycleCourseStatus = async (courseId: string, nextStatus: CourseStatus) => {
+    setCloudError(null);
+    if (user) {
+      try {
+        await updateCourseStatusInCloud(user.uid, courseId, nextStatus);
+      } catch {
+        setCloudError('No se pudo actualizar el estado del curso en la nube.');
+      }
+      return;
+    }
+
+    setLocalCourses((prev) =>
+      prev.map((item) => (item.id === courseId ? { ...item, status: nextStatus } : item))
+    );
   };
 
   const handleEditCourse = async (courseId: string, newName: string): Promise<boolean> => {
@@ -522,17 +544,18 @@ export default function App() {
         .filter((c) => c.area === area)
         .map((c) => c.name.trim().toLowerCase())
     );
-    const missing = DEFAULT_COURSES_BY_AREA[area].filter(
-      (name) => !existingKeys.has(name.toLowerCase())
+    const missing = OFFICIAL_COURSES_BY_AREA[area].filter(
+      (seed) => !existingKeys.has(seed.name.toLowerCase())
     );
     if (missing.length === 0) return 0;
 
     setLocalCourses((prev) => [
       ...prev,
-      ...missing.map((name) => ({
+      ...missing.map((seed) => ({
         id: generateLocalCourseId(),
         area,
-        name,
+        name: seed.name,
+        status: seed.initialStatus,
       })),
     ]);
     return missing.length;
@@ -623,35 +646,49 @@ export default function App() {
             );
           })}
 
-          {/* Weekly Study Target Quick Readout */}
+          {/* Private Exam Course Progress Quick Readout */}
           <div className="pt-6 mt-6 border-t border-slate-800/80 px-2 space-y-3">
-            <div className="text-xs font-medium text-slate-400">Meta semanal de estudio</div>
+            <div className="text-xs font-medium text-slate-400">Avance del Privado</div>
 
             <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="text-slate-300">Progreso</span>
+              <div className="flex justify-between text-xs mb-1.5">
+                <span className="text-slate-300">Cursos cerrados</span>
                 <span className="font-mono-tabular text-slate-200">
-                  {weeklyPlan.weekStudyHours.toFixed(1)} / {weeklyPlan.studyGoalHours}h
+                  {courses.filter((c) => c.status === 'Cerrado').length} / {courses.length}
                 </span>
               </div>
-              <div className="h-1.5 rounded-full bg-[#0B1120] overflow-hidden">
-                <div
-                  className="h-full bg-sky-400 rounded-full"
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      (weeklyPlan.weekStudyHours / weeklyPlan.studyGoalHours) * 100
-                    )}%`,
-                  }}
-                />
+              <div className="h-1.5 rounded-full bg-[#0B1120] overflow-hidden flex">
+                {courses.length > 0 &&
+                  STUDY_AREAS.map((area) => {
+                    const closedInArea = courses.filter(
+                      (c) => c.area === area && c.status === 'Cerrado'
+                    ).length;
+                    const widthPct = (closedInArea / courses.length) * 100;
+                    if (widthPct <= 0) return null;
+                    return (
+                      <div
+                        key={area}
+                        className={`h-full ${AREA_META[area].barClass}`}
+                        style={{ width: `${widthPct}%` }}
+                      />
+                    );
+                  })}
               </div>
             </div>
 
-            <div className="text-xs text-slate-500 pt-1">
-              Racha activa:{' '}
-              <span className="font-mono-tabular text-slate-300">
-                {streak.currentStreak} {streak.currentStreak === 1 ? 'día' : 'días'}
-              </span>
+            <div className="text-xs text-slate-500 space-y-1 pt-0.5">
+              <div>
+                Inicio maestría:{' '}
+                <span className="font-mono-tabular text-amber-300">
+                  {daysUntilISO(MILESTONE_MASTERS_START_ISO)} d
+                </span>
+              </div>
+              <div>
+                Racha activa:{' '}
+                <span className="font-mono-tabular text-slate-300">
+                  {streak.currentStreak} {streak.currentStreak === 1 ? 'día' : 'días'}
+                </span>
+              </div>
             </div>
           </div>
 
@@ -919,11 +956,13 @@ export default function App() {
               {activeSection === 'dashboard' && (
                 <AnalyticsDashboard
                   studySessions={studySessions}
+                  courses={courses}
                   streak={streak}
                   weeklyPlan={weeklyPlan}
                   areaDiagnostics={areaDiagnostics}
                   courseDiagnostics={courseDiagnostics}
                   hasDemoData={hasDemoData}
+                  onCycleCourseStatus={handleCycleCourseStatus}
                   onGoToStudyLog={() => {
                     setEditingStudy(null);
                     setActiveSection('study-log');

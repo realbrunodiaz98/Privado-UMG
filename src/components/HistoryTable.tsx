@@ -7,7 +7,7 @@ import {
   StudyArea,
   StudySessionEntry,
 } from '../types/study';
-import { formatShortDateEs } from '../utils/analytics';
+import { formatDurationHm, formatShortDateEs } from '../utils/analytics';
 
 interface HistoryTableProps {
   studySessions: StudySessionEntry[];
@@ -199,7 +199,7 @@ export const HistoryTable: React.FC<HistoryTableProps> = ({
           <span>
             Estudio total:{' '}
             <strong className="text-slate-200 font-mono-tabular">
-              {studyTotals.hours.toFixed(1)} h
+              {formatDurationHm(studyTotals.hours)}
             </strong>
           </span>
           <span aria-hidden="true">·</span>
@@ -315,7 +315,7 @@ export const HistoryTable: React.FC<HistoryTableProps> = ({
                         </td>
 
                         <td className="py-3.5 px-4 text-right whitespace-nowrap font-mono-tabular text-slate-100">
-                          {entry.studyHours.toFixed(2).replace(/\.00$/, '.0')} h
+                          {formatDurationHm(entry.studyHours)}
                         </td>
 
                         <td className="py-3.5 px-4 text-right whitespace-nowrap">

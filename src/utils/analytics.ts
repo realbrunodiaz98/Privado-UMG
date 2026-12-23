@@ -57,6 +57,29 @@ export function addDaysISO(isoDate: string, offsetDays: number): string {
   return dayNumberToISO(isoToDayNumber(isoDate) + offsetDays);
 }
 
+/** Returns signed calendar days from todayISO until targetISO. */
+export function daysUntilISO(targetISO: string, todayISO: string = getTodayISO()): number {
+  return isoToDayNumber(targetISO) - isoToDayNumber(todayISO);
+}
+
+/** Splits decimal hours into exact rounded whole hours and minutes (0..59). */
+export function hoursToHoursMinutes(decimalHours: number): { hours: number; minutes: number } {
+  const totalMinutes = Math.max(0, Math.round((Number(decimalHours) || 0) * 60));
+  return {
+    hours: Math.floor(totalMinutes / 60),
+    minutes: totalMinutes % 60,
+  };
+}
+
+/** Formats decimal hours cleanly as exact hours + minutes (e.g. "2h 15m", "45m", "3h", "0h"). */
+export function formatDurationHm(decimalHours: number): string {
+  const { hours, minutes } = hoursToHoursMinutes(decimalHours);
+  if (hours === 0 && minutes === 0) return '0h';
+  if (hours === 0) return `${minutes}m`;
+  if (minutes === 0) return `${hours}h`;
+  return `${hours}h ${minutes}m`;
+}
+
 /** Returns Monday of the ISO week containing isoDate. */
 export function getStartOfWeekISO(isoDate: string): string {
   const [y, m, d] = isoDate.split('-').map(Number);
@@ -158,7 +181,7 @@ export function calculateStreaks(
 }
 
 /**
- * Evaluates weekly pacing against 24h study + 10h remote job search targets.
+ * Computes neutral weekly study/job totals and the real 7-day rolling daily average.
  * Week runs Monday -> Sunday.
  */
 export function calculateWeeklyPlan(
@@ -171,20 +194,24 @@ export function calculateWeeklyPlan(
   const startNum = isoToDayNumber(weekStartISO);
   const endNum = isoToDayNumber(weekEndISO);
   const todayNum = isoToDayNumber(todayISO);
+  const rolling7StartNum = todayNum - 6;
 
   const dayOfWeekIndex = Math.min(7, Math.max(1, todayNum - startNum + 1));
   const daysRemainingIncludingToday = Math.max(1, 7 - dayOfWeekIndex + 1);
 
   let weekStudyHours = 0;
+  let last7DaysStudyHours = 0;
   let weekJobHours = 0;
   let weekApplications = 0;
-  let weekEntryCount = 0;
 
   for (const session of studySessions) {
     const num = isoToDayNumber(session.date);
+    const hrs = Number(session.studyHours) || 0;
     if (num >= startNum && num <= endNum) {
-      weekStudyHours += Number(session.studyHours) || 0;
-      weekEntryCount += 1;
+      weekStudyHours += hrs;
+    }
+    if (num >= rolling7StartNum && num <= todayNum) {
+      last7DaysStudyHours += hrs;
     }
   }
 
@@ -193,10 +220,10 @@ export function calculateWeeklyPlan(
     if (num >= startNum && num <= endNum) {
       weekJobHours += Number(job.jobSearchHours) || 0;
       weekApplications += Number(job.jobApplications) || 0;
-      weekEntryCount += 1;
     }
   }
 
+  const last7DaysAvgHours = last7DaysStudyHours / 7;
   const expectedStudyToDate = (WEEKLY_STUDY_GOAL_HOURS / 7) * dayOfWeekIndex;
   const expectedJobToDate = (WEEKLY_JOB_GOAL_HOURS / 7) * dayOfWeekIndex;
 
@@ -205,25 +232,11 @@ export function calculateWeeklyPlan(
   const dailyStudyNeeded = studyRemaining / daysRemainingIncludingToday;
   const dailyJobNeeded = jobRemaining / daysRemainingIncludingToday;
 
-  let status: PlanStatusLevel = 'Sin registros';
-  let statusDetail = 'Registra tu primera sesión de estudio semanal para evaluar el ritmo.';
-
-  if (studySessions.length > 0) {
-    const studyRatio = expectedStudyToDate > 0 ? weekStudyHours / expectedStudyToDate : 0;
-
-    if (weekStudyHours >= WEEKLY_STUDY_GOAL_HOURS || studyRatio >= 1.08) {
-      status = 'Adelantado';
-      const aheadHours = Math.max(0, weekStudyHours - expectedStudyToDate);
-      statusDetail = `Superas el ritmo esperado al día ${dayOfWeekIndex}/7 por +${aheadHours.toFixed(1)} h de estudio.`;
-    } else if (studyRatio >= 0.85) {
-      status = 'A tiempo';
-      statusDetail = `Ritmo sólido al día ${dayOfWeekIndex}/7. Te faltan ${studyRemaining.toFixed(1)} h para completar la meta semanal de ${WEEKLY_STUDY_GOAL_HOURS} h.`;
-    } else {
-      status = 'Atrasado';
-      const deficit = Math.max(0, expectedStudyToDate - weekStudyHours);
-      statusDetail = `Déficit de ${deficit.toFixed(1)} h respecto al ritmo del día ${dayOfWeekIndex}/7. Requieres ${dailyStudyNeeded.toFixed(1)} h/día para cerrar la semana en ${WEEKLY_STUDY_GOAL_HOURS} h.`;
-    }
-  }
+  const status: PlanStatusLevel = studySessions.length > 0 ? 'A tiempo' : 'Sin registros';
+  const statusDetail =
+    studySessions.length > 0
+      ? `Promedio real de los últimos 7 días: ${formatDurationHm(last7DaysAvgHours)}/día.`
+      : 'Registra tu primera sesión de estudio para ver tu constancia diaria.';
 
   return {
     weekStartISO,
@@ -231,6 +244,7 @@ export function calculateWeeklyPlan(
     dayOfWeekIndex,
     daysRemainingIncludingToday,
     weekStudyHours,
+    last7DaysAvgHours,
     weekJobHours,
     weekApplications,
     expectedStudyToDate,
@@ -292,7 +306,6 @@ export function calculateAreaDiagnostics(
     const bucket = map.get(area)!;
     const { rate, classification } = classifyAutonomy(bucket.solo, bucket.guided);
     const hoursShare = grandTotalHours > 0 ? bucket.hours / grandTotalHours : 0;
-    const isNeglected = grandTotalHours >= 4 && hoursShare < 0.2;
 
     return {
       area,
@@ -304,7 +317,7 @@ export function calculateAreaDiagnostics(
       autonomyRate: rate,
       classification,
       hoursShare,
-      isNeglected,
+      isNeglected: false,
     };
   });
 }
@@ -416,8 +429,8 @@ export function buildDailySeries(
       date,
       label: mode === 'week' ? `${shortWeekday} ${date.slice(8)}` : formatShortDateEs(date),
       shortWeekday,
-      studyHours: Number((totals?.study ?? 0).toFixed(2)),
-      jobSearchHours: Number((totals?.job ?? 0).toFixed(2)),
+      studyHours: Number((totals?.study ?? 0).toFixed(4)),
+      jobSearchHours: Number((totals?.job ?? 0).toFixed(4)),
       applications: totals?.apps ?? 0,
       soloExercises: totals?.solo ?? 0,
       guidedExercises: totals?.guided ?? 0,

@@ -16,9 +16,11 @@ import {
 } from 'firebase/firestore';
 import { OperationType, db, handleFirestoreError } from '../firebase';
 import {
+  COURSE_STATUS_ORDER,
   CourseItem,
-  DEFAULT_COURSES_BY_AREA,
+  CourseStatus,
   JobSearchEntry,
+  OFFICIAL_COURSES_BY_AREA,
   STUDY_AREAS,
   StudyArea,
   StudySessionEntry,
@@ -34,6 +36,30 @@ const MAX_NOTES_LEN = 2000;
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
 const VALID_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
+// Legacy v2 textbook placeholders to cleanly replace during one-time migration to the 23 official courses
+const LEGACY_V2_PLACEHOLDER_NAMES = new Set(
+  [
+    'Shigley — Diseño en Ingeniería Mecánica',
+    'Mecánica de Materiales (Hibbeler / Beer)',
+    'Elementos de Máquinas y Transmisiones',
+    'Análisis de Esfuerzos y Teorías de Falla',
+    'Estática y Dinámica de Mecanismos',
+    'Vibraciones Mecánicas',
+    'Termodinámica (Çengel & Boles)',
+    'Mecánica de Fluidos (White / Mott)',
+    'Transferencia de Calor (Incropera / Çengel)',
+    'Ciclos de Potencia y Refrigeración',
+    'Turbomáquinas y Sistemas Hidráulicos',
+    'Eficiencia y Auditoría Energética',
+    'Manufactura Moderna (Groover)',
+    'Ciencia e Ingeniería de Materiales (Callister)',
+    'Procesos de Maquinado y CNC',
+    'Fundición, Conformado y Soldadura',
+    'Metrología, Tolerancias y Control de Calidad',
+    'Tratamientos Térmicos y Metalurgia',
+  ].map((s) => s.toLowerCase())
+);
+
 function clampString(value: string | undefined | null, maxLen: number): string {
   return String(value ?? '').trim().slice(0, maxLen);
 }
@@ -46,7 +72,8 @@ function clampInt(value: number, min: number, max: number): number {
 function clampNumber(value: number, min: number, max: number): number {
   const n = Number(value);
   if (!Number.isFinite(n)) return min;
-  return Math.min(max, Math.max(min, Math.round(n * 100) / 100));
+  // Preserve 4 decimal places so exact minutes (1/60) round-trip without drift
+  return Math.min(max, Math.max(min, Math.round(n * 10000) / 10000));
 }
 
 function sanitizeArea(area: StudyArea | string): StudyArea {
@@ -55,7 +82,14 @@ function sanitizeArea(area: StudyArea | string): StudyArea {
   }
   return (STUDY_AREAS as readonly string[]).includes(area)
     ? (area as StudyArea)
-    : 'Diseño Mecánico';
+    : 'Conversión de Energía';
+}
+
+function sanitizeCourseStatus(status: unknown): CourseStatus {
+  if (typeof status === 'string' && (COURSE_STATUS_ORDER as readonly string[]).includes(status)) {
+    return status as CourseStatus;
+  }
+  return 'Pendiente';
 }
 
 function sanitizeDate(dateStr: string): string {
@@ -81,14 +115,16 @@ function toIsoTimestamp(value: unknown): string {
 
 function sortCourses(items: CourseItem[]): CourseItem[] {
   const areaOrder = (area: StudyArea) => STUDY_AREAS.indexOf(area);
-  const defaultOrder = (area: StudyArea, name: string) => {
-    const idx = DEFAULT_COURSES_BY_AREA[area].indexOf(name);
+  const officialOrder = (area: StudyArea, name: string) => {
+    const idx = OFFICIAL_COURSES_BY_AREA[area].findIndex(
+      (c) => c.name.toLowerCase() === name.toLowerCase()
+    );
     return idx === -1 ? 999 : idx;
   };
   return [...items].sort((a, b) => {
     const areaDiff = areaOrder(a.area) - areaOrder(b.area);
     if (areaDiff !== 0) return areaDiff;
-    const defDiff = defaultOrder(a.area, a.name) - defaultOrder(b.area, b.name);
+    const defDiff = officialOrder(a.area, a.name) - officialOrder(b.area, b.name);
     if (defDiff !== 0) return defDiff;
     return a.name.localeCompare(b.name, 'es');
   });
@@ -96,7 +132,7 @@ function sortCourses(items: CourseItem[]): CourseItem[] {
 
 /**
  * Ensures the Master Gate parent document `/users/{uid}` exists before subcollection writes,
- * and seeds the editable default courses catalog once per account (`coursesSeeded: true`).
+ * and seeds the 23 official private-exam courses with their initial statuses once per account.
  */
 export async function ensureUserWorkspace(
   uid: string,
@@ -114,16 +150,18 @@ export async function ensureUserWorkspace(
         uid,
         displayName: safeName,
         coursesSeeded: true,
+        officialCoursesV3Seeded: true,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
       for (const area of STUDY_AREAS) {
-        for (const defaultName of DEFAULT_COURSES_BY_AREA[area]) {
+        for (const seed of OFFICIAL_COURSES_BY_AREA[area]) {
           const courseId = generateSafeDocId('course');
           batch.set(doc(db, 'users', uid, 'customCourses', courseId), {
             uid,
             area,
-            name: defaultName,
+            name: seed.name,
+            status: seed.initialStatus,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
@@ -134,24 +172,31 @@ export async function ensureUserWorkspace(
     }
 
     const data = snap.data();
-    const needsSeed = data.coursesSeeded !== true;
+    const needsOfficialSeed = data.officialCoursesV3Seeded !== true;
     const needsNameUpdate = Boolean(safeName && data.displayName !== safeName);
 
-    if (needsSeed) {
+    if (needsOfficialSeed) {
       const existingSnap = await getDocs(
         query(collection(db, 'users', uid, 'customCourses'), where('uid', '==', uid))
       );
-      const existingKeys = new Set<string>();
+
+      const batch = writeBatch(db);
+      const keptKeys = new Set<string>();
+
       for (const docSnap of existingSnap.docs) {
         const d = docSnap.data();
         const area = sanitizeArea(String(d.area ?? ''));
         const name = clampString(String(d.name ?? ''), MAX_COURSE_LEN);
-        if (name) existingKeys.add(`${area}::${name.toLowerCase()}`);
+        if (LEGACY_V2_PLACEHOLDER_NAMES.has(name.toLowerCase())) {
+          batch.delete(docSnap.ref);
+        } else if (name) {
+          keptKeys.add(`${area}::${name.toLowerCase()}`);
+        }
       }
 
-      const batch = writeBatch(db);
       const userUpdate: Record<string, unknown> = {
         coursesSeeded: true,
+        officialCoursesV3Seeded: true,
         updatedAt: serverTimestamp(),
       };
       if (needsNameUpdate) {
@@ -160,14 +205,15 @@ export async function ensureUserWorkspace(
       batch.update(ref, userUpdate);
 
       for (const area of STUDY_AREAS) {
-        for (const defaultName of DEFAULT_COURSES_BY_AREA[area]) {
-          const key = `${area}::${defaultName.toLowerCase()}`;
-          if (existingKeys.has(key)) continue;
+        for (const seed of OFFICIAL_COURSES_BY_AREA[area]) {
+          const key = `${area}::${seed.name.toLowerCase()}`;
+          if (keptKeys.has(key)) continue;
           const courseId = generateSafeDocId('course');
           batch.set(doc(db, 'users', uid, 'customCourses', courseId), {
             uid,
             area,
-            name: defaultName,
+            name: seed.name,
+            status: seed.initialStatus,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
@@ -274,6 +320,7 @@ export function subscribeToUserData(
           id: docSnap.id,
           area,
           name,
+          status: sanitizeCourseStatus(d.status),
         });
       }
       callbacks.onCourses(sortCourses(items));
@@ -416,7 +463,8 @@ export async function deleteJobLogInCloud(uid: string, id: string): Promise<void
 export async function createCourseInCloud(
   uid: string,
   area: StudyArea,
-  courseName: string
+  courseName: string,
+  status: CourseStatus = 'Pendiente'
 ): Promise<string | null> {
   const safeName = clampString(courseName, MAX_COURSE_LEN);
   if (!safeName) return null;
@@ -429,6 +477,7 @@ export async function createCourseInCloud(
       uid,
       area: sanitizeArea(area),
       name: safeName,
+      status: sanitizeCourseStatus(status),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -450,6 +499,22 @@ export async function updateCourseInCloud(
   try {
     await updateDoc(doc(db, 'users', uid, 'customCourses', courseId), {
       name: safeName,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateCourseStatusInCloud(
+  uid: string,
+  courseId: string,
+  status: CourseStatus
+): Promise<void> {
+  const path = `users/${uid}/customCourses/${courseId}`;
+  try {
+    await updateDoc(doc(db, 'users', uid, 'customCourses', courseId), {
+      status: sanitizeCourseStatus(status),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -514,19 +579,20 @@ export async function restoreDefaultCoursesInCloud(
       .map((c) => c.name.trim().toLowerCase())
   );
 
-  const missing = DEFAULT_COURSES_BY_AREA[safeArea].filter(
-    (name) => !existingKeys.has(name.toLowerCase())
+  const missing = OFFICIAL_COURSES_BY_AREA[safeArea].filter(
+    (seed) => !existingKeys.has(seed.name.toLowerCase())
   );
   if (missing.length === 0) return 0;
 
   try {
     const batch = writeBatch(db);
-    for (const name of missing) {
+    for (const seed of missing) {
       const id = generateSafeDocId('course');
       batch.set(doc(db, 'users', uid, 'customCourses', id), {
         uid,
         area: safeArea,
-        name,
+        name: seed.name,
+        status: seed.initialStatus,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -623,6 +689,7 @@ export async function migrateLocalDataToCloud(
           uid,
           area,
           name: safeName,
+          status: sanitizeCourseStatus(item.status),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         },

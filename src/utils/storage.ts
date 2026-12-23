@@ -1,7 +1,9 @@
 import {
+  COURSE_STATUS_ORDER,
   CourseItem,
-  DEFAULT_COURSES_BY_AREA,
+  CourseStatus,
   JobSearchEntry,
+  OFFICIAL_COURSES_BY_AREA,
   STUDY_AREAS,
   StudyArea,
   StudySessionEntry,
@@ -11,8 +13,7 @@ import { addDaysISO, getTodayISO } from './analytics';
 const LEGACY_LOGS_KEY = 'privado_im_study_logs_v1';
 const STUDY_SESSIONS_KEY = 'privado_im_study_sessions_v2';
 const JOB_LOGS_KEY = 'privado_im_job_logs_v2';
-const LEGACY_CUSTOM_COURSES_KEY = 'privado_im_custom_courses_v1';
-const COURSES_CATALOG_KEY = 'privado_im_courses_catalog_v2';
+const COURSES_CATALOG_V3_KEY = 'privado_im_courses_catalog_v3';
 
 function normalizeStoredArea(area: string | undefined): StudyArea {
   if (area === 'Conservación de Energía' || area === 'Conversión de Energía') {
@@ -21,7 +22,14 @@ function normalizeStoredArea(area: string | undefined): StudyArea {
   if (area && (STUDY_AREAS as readonly string[]).includes(area)) {
     return area as StudyArea;
   }
-  return 'Diseño Mecánico';
+  return 'Conversión de Energía';
+}
+
+function normalizeCourseStatus(status: unknown): CourseStatus {
+  if (typeof status === 'string' && (COURSE_STATUS_ORDER as readonly string[]).includes(status)) {
+    return status as CourseStatus;
+  }
+  return 'Pendiente';
 }
 
 export function generateLocalCourseId(seed?: string): string {
@@ -32,10 +40,11 @@ export function generateLocalCourseId(seed?: string): string {
 }
 
 export function buildDefaultCoursesForArea(area: StudyArea): CourseItem[] {
-  return DEFAULT_COURSES_BY_AREA[area].map((name, idx) => ({
+  return OFFICIAL_COURSES_BY_AREA[area].map((item, idx) => ({
     id: generateLocalCourseId(`${idx}`),
     area,
-    name,
+    name: item.name,
+    status: item.initialStatus,
   }));
 }
 
@@ -57,7 +66,7 @@ interface LegacyLogEntry {
 
 /**
  * Loads study sessions and job logs from LocalStorage.
- * Automatically migrates any legacy v1 combined entries so no user progress is lost.
+ * Preserves all existing v2 data and automatically migrates legacy v1 entries if present.
  */
 export function loadStoredData(): {
   studySessions: StudySessionEntry[];
@@ -179,12 +188,12 @@ export function saveJobLogs(entries: JobSearchEntry[]): void {
 }
 
 /**
- * Loads the editable course catalog from LocalStorage.
- * Seeds defaults (plus any legacy custom courses) once on first load so deletions persist.
+ * Loads the 23 official courses and their progress statuses from LocalStorage.
+ * Seeds the exact official initial states once when no saved configuration exists yet.
  */
 export function loadCourseCatalog(): CourseItem[] {
   try {
-    const rawCatalog = window.localStorage.getItem(COURSES_CATALOG_KEY);
+    const rawCatalog = window.localStorage.getItem(COURSES_CATALOG_V3_KEY);
     if (rawCatalog !== null) {
       const parsed = JSON.parse(rawCatalog);
       if (!Array.isArray(parsed)) return [];
@@ -202,49 +211,14 @@ export function loadCourseCatalog(): CourseItem[] {
           id: typeof entry.id === 'string' && entry.id.trim() ? entry.id : generateLocalCourseId(),
           area,
           name,
+          status: normalizeCourseStatus(entry.status),
         });
       }
       return items;
     }
 
-    // First-time initialization: seed defaults + migrate any legacy custom courses
-    const seeded: CourseItem[] = [];
-    const seen = new Set<string>();
-    const addUnique = (area: StudyArea, name: string) => {
-      const trimmed = name.trim();
-      if (!trimmed) return;
-      const key = `${area}::${trimmed.toLowerCase()}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      seeded.push({
-        id: generateLocalCourseId(),
-        area,
-        name: trimmed,
-      });
-    };
-
-    const rawLegacyCustom = window.localStorage.getItem(LEGACY_CUSTOM_COURSES_KEY);
-    if (rawLegacyCustom) {
-      try {
-        const parsedLegacy = JSON.parse(rawLegacyCustom) as Record<string, unknown>;
-        for (const [rawArea, list] of Object.entries(parsedLegacy)) {
-          if (!Array.isArray(list)) continue;
-          const targetArea = normalizeStoredArea(rawArea);
-          for (const item of list) {
-            if (typeof item === 'string') addUnique(targetArea, item);
-          }
-        }
-      } catch {
-        // Ignore malformed legacy custom courses
-      }
-    }
-
-    for (const area of STUDY_AREAS) {
-      for (const defaultName of DEFAULT_COURSES_BY_AREA[area]) {
-        addUnique(area, defaultName);
-      }
-    }
-
+    // First-time seed with the 23 official private-exam courses and initial statuses
+    const seeded: CourseItem[] = STUDY_AREAS.flatMap((area) => buildDefaultCoursesForArea(area));
     saveCourseCatalog(seeded);
     return seeded;
   } catch {
@@ -254,14 +228,14 @@ export function loadCourseCatalog(): CourseItem[] {
 
 export function saveCourseCatalog(items: CourseItem[]): void {
   try {
-    window.localStorage.setItem(COURSES_CATALOG_KEY, JSON.stringify(items));
+    window.localStorage.setItem(COURSES_CATALOG_V3_KEY, JSON.stringify(items));
   } catch {
     // Ignore storage quota errors gracefully
   }
 }
 
 /**
- * Generates realistic sample study sessions (including 2 areas on the same day)
+ * Generates realistic sample study sessions aligned with the official courses
  * and independent remote job search logs when the user clicks "Cargar semana de ejemplo".
  */
 export function createSampleData(todayISO: string = getTodayISO()): {
@@ -276,13 +250,13 @@ export function createSampleData(todayISO: string = getTodayISO()): {
       id: `demo-s-${stamp}-1`,
       date: addDaysISO(todayISO, -4),
       sessionNumber: 1,
-      area: 'Diseño Mecánico',
-      course: 'Shigley — Diseño en Ingeniería Mecánica',
-      topics: 'Cap. 3 y 5: Esfuerzos combinados, círculo de Mohr y teoría de von Mises',
-      studyHours: 3.0,
+      area: 'Conversión de Energía',
+      course: 'Transferencia de calor',
+      topics: 'Conducción radial en cilindros y convección forzada interna',
+      studyHours: 2.75,
       soloExercises: 7,
       guidedExercises: 2,
-      notes: 'Dominé bien von Mises; revisar convención de signos en cortante transversal.',
+      notes: 'Cerrado con Hoja Maestra y repaso oral de correlaciones de Nusselt.',
       createdAt: now,
       isDemo: true,
     },
@@ -291,12 +265,12 @@ export function createSampleData(todayISO: string = getTodayISO()): {
       date: addDaysISO(todayISO, -4),
       sessionNumber: 2,
       area: 'Procesos de Fabricación',
-      course: 'Manufactura Moderna (Groover)',
-      topics: 'Cap. 21: Teoría de corte ortogonal de Merchant y vida de herramienta de Taylor',
+      course: 'Ciencia de los materiales',
+      topics: 'Diagrama Hierro-Carbono y microestructuras de acero',
       studyHours: 1.5,
       soloExercises: 4,
       guidedExercises: 1,
-      notes: 'Sesión ligera de tarde; ecuación de Taylor muy fluida.',
+      notes: 'Sesión ligera de tarde; fases ferrita, perlita y martensita claras.',
       createdAt: now,
       isDemo: true,
     },
@@ -305,12 +279,12 @@ export function createSampleData(todayISO: string = getTodayISO()): {
       date: addDaysISO(todayISO, -3),
       sessionNumber: 1,
       area: 'Conversión de Energía',
-      course: 'Termodinámica (Çengel & Boles)',
-      topics: 'Cap. 7 y 9: Balance de entropía en turbinas y ciclo Brayton ideal',
-      studyHours: 3.5,
+      course: 'Plantas de vapor',
+      topics: 'Ciclo Rankine con recalentamiento y regeneración',
+      studyHours: 3.25,
       soloExercises: 3,
-      guidedExercises: 6,
-      notes: 'Me trabé interpolando en tablas de vapor sobrecalentado; repasar irreversibilidad.',
+      guidedExercises: 5,
+      notes: 'Me trabé interpolando en tablas de vapor sobrecalentado; repasar balances en calentadores abiertos.',
       createdAt: now,
       isDemo: true,
     },
@@ -319,68 +293,40 @@ export function createSampleData(todayISO: string = getTodayISO()): {
       date: addDaysISO(todayISO, -2),
       sessionNumber: 1,
       area: 'Diseño Mecánico',
-      course: 'Elementos de Máquinas y Transmisiones',
-      topics: 'Cap. 6: Fatiga de alto ciclaje, factores de Marin y criterio de Goodman',
-      studyHours: 3.5,
+      course: 'Mecánica de sólidos I',
+      topics: 'Esfuerzos combinados, círculo de Mohr y teoría de von Mises',
+      studyHours: 2.5,
       soloExercises: 6,
       guidedExercises: 2,
-      notes: 'Me dio hambre a las 11am y bajó el ritmo; llevar snack antes del cierre.',
+      notes: 'Dominé bien von Mises; revisar convención de signos en cortante transversal.',
       createdAt: now,
       isDemo: true,
     },
     {
       id: `demo-s-${stamp}-5`,
-      date: addDaysISO(todayISO, -2),
-      sessionNumber: 2,
-      area: 'Procesos de Fabricación',
-      course: 'Metrología, Tolerancias y Control de Calidad',
-      topics: 'Ajustes ISO H7/g6 y tolerancias geométricas GD&T básicas',
-      studyHours: 1.5,
+      date: addDaysISO(todayISO, -1),
+      sessionNumber: 1,
+      area: 'Conversión de Energía',
+      course: 'Plantas de vapor',
+      topics: 'Eficiencia térmica, irreversibilidad en turbinas y bombas',
+      studyHours: 2.25,
       soloExercises: 5,
-      guidedExercises: 1,
-      notes: 'Repaso ligero en la tarde después de buscar empleo.',
+      guidedExercises: 2,
+      notes: 'Ya salen mucho más fluidos los balances de entalpía sin ver la solución.',
       createdAt: now,
       isDemo: true,
     },
     {
       id: `demo-s-${stamp}-6`,
-      date: addDaysISO(todayISO, -1),
-      sessionNumber: 1,
-      area: 'Conversión de Energía',
-      course: 'Transferencia de Calor (Incropera / Çengel)',
-      topics: 'Cap. 3 y 8: Conducción radial en cilindros y convección forzada interna',
-      studyHours: 3.5,
-      soloExercises: 2,
-      guidedExercises: 5,
-      notes: 'Cuello de botella eligiendo correlaciones de Nusselt según régimen laminar/turbulento.',
-      createdAt: now,
-      isDemo: true,
-    },
-    {
-      id: `demo-s-${stamp}-7`,
       date: todayISO,
       sessionNumber: 1,
       area: 'Diseño Mecánico',
-      course: 'Mecánica de Materiales (Hibbeler / Beer)',
-      topics: 'Cap. 8 y 13: Área neta de esfuerzo en placas con agujeros y pandeo de Euler',
-      studyHours: 3.0,
+      course: 'Mecánica de sólidos I',
+      topics: 'Torsión en ejes, flexión asimétrica y deflexión en vigas',
+      studyHours: 2.5,
       soloExercises: 6,
-      guidedExercises: 2,
-      notes: 'Al inicio me trabé en el factor de concentración Kt del área neta, luego salió fluido.',
-      createdAt: now,
-      isDemo: true,
-    },
-    {
-      id: `demo-s-${stamp}-8`,
-      date: todayISO,
-      sessionNumber: 2,
-      area: 'Procesos de Fabricación',
-      course: 'Ciencia e Ingeniería de Materiales (Callister)',
-      topics: 'Diagrama Hierro-Carbono y tratamientos térmicos de temple y revenido',
-      studyHours: 1.5,
-      soloExercises: 4,
       guidedExercises: 1,
-      notes: 'Sesión 2 de la tarde, buen repaso visual de fases.',
+      notes: 'Buen avance hacia la Hoja Maestra de Sólidos I.',
       createdAt: now,
       isDemo: true,
     },
@@ -389,46 +335,19 @@ export function createSampleData(todayISO: string = getTodayISO()): {
   const jobLogs: JobSearchEntry[] = [
     {
       id: `demo-j-${stamp}-1`,
-      date: addDaysISO(todayISO, -4),
-      jobSearchHours: 2.0,
-      jobApplications: 5,
+      date: addDaysISO(todayISO, -3),
+      jobSearchHours: 1.5,
+      jobApplications: 4,
       notes: 'Ajusté CV en inglés para roles de Mechanical Design Engineer (SolidWorks/FEA).',
       createdAt: now,
       isDemo: true,
     },
     {
       id: `demo-j-${stamp}-2`,
-      date: addDaysISO(todayISO, -3),
-      jobSearchHours: 1.5,
-      jobApplications: 4,
-      notes: 'Apliqué a vacantes remotas en LinkedIn y Wellfound.',
-      createdAt: now,
-      isDemo: true,
-    },
-    {
-      id: `demo-j-${stamp}-3`,
-      date: addDaysISO(todayISO, -2),
-      jobSearchHours: 2.0,
-      jobApplications: 6,
-      notes: 'Subí renders de ensamblaje mecánico al portafolio.',
-      createdAt: now,
-      isDemo: true,
-    },
-    {
-      id: `demo-j-${stamp}-4`,
       date: addDaysISO(todayISO, -1),
       jobSearchHours: 1.5,
-      jobApplications: 4,
-      notes: 'Seguimiento a dos reclutadores de diseño CAD remoto.',
-      createdAt: now,
-      isDemo: true,
-    },
-    {
-      id: `demo-j-${stamp}-5`,
-      date: todayISO,
-      jobSearchHours: 1.5,
       jobApplications: 3,
-      notes: 'Bloque intermedio entre sesión 1 y sesión 2 de estudio.',
+      notes: 'Seguimiento a reclutadores de diseño CAD remoto.',
       createdAt: now,
       isDemo: true,
     },

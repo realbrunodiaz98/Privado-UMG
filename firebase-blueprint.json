@@ -19,7 +19,11 @@
         },
         "coursesSeeded": {
           "type": "boolean",
-          "description": "Whether default courses have been initialized into the user's editable course catalog."
+          "description": "Whether legacy default courses were initialized."
+        },
+        "officialCoursesV3Seeded": {
+          "type": "boolean",
+          "description": "Whether the 23 official Mechanical Engineering private exam courses with initial statuses have been seeded."
         },
         "createdAt": {
           "type": "string",
@@ -176,7 +180,7 @@
     },
     "CustomCourse": {
       "title": "CustomCourse",
-      "description": "User-defined custom course name associated with one of the three Mechanical Engineering exam areas.",
+      "description": "Course entry associated with one of the three Mechanical Engineering exam areas, including mastery progress status.",
       "type": "object",
       "properties": {
         "uid": {
@@ -188,7 +192,7 @@
         },
         "area": {
           "type": "string",
-          "description": "Exam area the custom course belongs to.",
+          "description": "Exam area the course belongs to.",
           "enum": [
             "Diseño Mecánico",
             "Conversión de Energía",
@@ -198,9 +202,15 @@
         },
         "name": {
           "type": "string",
-          "description": "Custom course or textbook name.",
+          "description": "Course name.",
           "minLength": 1,
           "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "description": "Progress status of the course for the private exam.",
+          "enum": ["Pendiente", "En progreso", "Cerrado"],
+          "maxLength": 20
         },
         "createdAt": {
           "type": "string",
@@ -210,7 +220,7 @@
         "updatedAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Optional server timestamp when the course name was edited."
+          "description": "Optional server timestamp when the course name or status was edited."
         }
       },
       "required": ["uid", "area", "name", "createdAt"]

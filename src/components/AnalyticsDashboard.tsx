@@ -1,50 +1,44 @@
 import React, { useMemo, useState } from 'react';
-import { Briefcase, Plus, Trash2 } from 'lucide-react';
+import { Briefcase, ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
 import {
   AREA_META,
   AreaDiagnostic,
   CourseDiagnostic,
-  PlanStatusLevel,
+  CourseItem,
+  CourseStatus,
+  PRE_MASTERS_AREAS,
   StreakMetrics,
   StudySessionEntry,
   WeeklyPlanMetrics,
 } from '../types/study';
-import { buildDailySeries, formatShortDateEs } from '../utils/analytics';
+import { buildDailySeries, formatDurationHm, formatShortDateEs } from '../utils/analytics';
 import { DailyHoursChart } from './DailyHoursChart';
+import { PrivateExamProgressMap } from './PrivateExamProgressMap';
 
 interface AnalyticsDashboardProps {
   studySessions: StudySessionEntry[];
+  courses: CourseItem[];
   streak: StreakMetrics;
   weeklyPlan: WeeklyPlanMetrics;
   areaDiagnostics: AreaDiagnostic[];
   courseDiagnostics: CourseDiagnostic[];
   hasDemoData: boolean;
+  onCycleCourseStatus: (courseId: string, nextStatus: CourseStatus) => void;
   onGoToStudyLog: () => void;
   onGoToJobLog: () => void;
   onLoadSampleData: () => void;
   onClearDemoData: () => void;
 }
 
-function getPlanStatusColor(status: PlanStatusLevel): string {
-  switch (status) {
-    case 'Adelantado':
-      return 'text-emerald-400';
-    case 'A tiempo':
-      return 'text-amber-400';
-    case 'Atrasado':
-      return 'text-red-400';
-    default:
-      return 'text-slate-400';
-  }
-}
-
 export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   studySessions,
+  courses,
   streak,
   weeklyPlan,
   areaDiagnostics,
   courseDiagnostics,
   hasDemoData,
+  onCycleCourseStatus,
   onGoToStudyLog,
   onGoToJobLog,
   onLoadSampleData,
@@ -52,6 +46,25 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
 }) => {
   const [chartRange, setChartRange] = useState<'14days' | 'week'>('14days');
   const [diagnosticView, setDiagnosticView] = useState<'area' | 'course'>('area');
+  const [isNotesCollapsed, setIsNotesCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('privado_im_notes_card_collapsed_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleNotesCard = () => {
+    setIsNotesCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('privado_im_notes_card_collapsed_v1', String(next));
+      } catch {
+        // Ignore storage write errors
+      }
+      return next;
+    });
+  };
 
   const dailySeries = useMemo(
     () => buildDailySeries(studySessions, [], chartRange),
@@ -70,21 +83,32 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
     return { studyHours, solo, guided, totalEx, autonomyPct };
   }, [studySessions]);
 
+  const courseProgressSummary = useMemo(() => {
+    const totalCourses = courses.length;
+    const totalClosed = courses.filter((c) => c.status === 'Cerrado').length;
+    const closedPct = totalCourses > 0 ? Math.round((totalClosed / totalCourses) * 100) : 0;
+
+    const preMastersCourses = courses.filter((c) => PRE_MASTERS_AREAS.includes(c.area));
+    const preMastersTotal = preMastersCourses.length;
+    const preMastersClosed = preMastersCourses.filter((c) => c.status === 'Cerrado').length;
+    const preMastersRemaining = Math.max(0, preMastersTotal - preMastersClosed);
+
+    return {
+      totalCourses,
+      totalClosed,
+      closedPct,
+      preMastersTotal,
+      preMastersClosed,
+      preMastersRemaining,
+    };
+  }, [courses]);
+
   const recentStudyNotes = useMemo(() => {
     return [...studySessions]
       .filter((s) => s.notes.trim().length > 0)
       .sort((a, b) => b.date.localeCompare(a.date) || b.sessionNumber - a.sessionNumber)
       .slice(0, 6);
   }, [studySessions]);
-
-  const studyGoalPct = Math.min(
-    100,
-    Math.round((weeklyPlan.weekStudyHours / weeklyPlan.studyGoalHours) * 100)
-  );
-  const expectedStudyPct = Math.min(
-    100,
-    Math.round((weeklyPlan.expectedStudyToDate / weeklyPlan.studyGoalHours) * 100)
-  );
 
   const strengthsCount = areaDiagnostics.filter(
     (a) => a.classification === 'Fortaleza'
@@ -105,9 +129,8 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
               Inicia tu bitácora del examen privado de Ingeniería Mecánica
             </h2>
             <p className="text-sm text-slate-400 mt-1">
-              Registra tus sesiones diarias de estudio (sesión 1, 2 o 3) para activar tu racha,
-              evaluar tu ritmo hacia la meta semanal de {weeklyPlan.studyGoalHours} h y detectar fortalezas o cuellos de
-              botella en las tres áreas del examen.
+              Registra tus sesiones diarias de estudio para activar tu racha, medir tu constancia
+              real y detectar fortalezas o cuellos de botella mientras cierras tus cursos.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -147,7 +170,14 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         </div>
       )}
 
-      {/* 4-Column Study-Only KPI Strip */}
+      {/* Primary Focal Anchor: Mapa de Progreso del Privado */}
+      <PrivateExamProgressMap
+        courses={courses}
+        studySessions={studySessions}
+        onCycleCourseStatus={onCycleCourseStatus}
+      />
+
+      {/* 4-Column Study KPI Strip */}
       <section
         aria-label="Indicadores principales de estudio"
         className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
@@ -175,19 +205,35 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         </div>
 
         <div className="bg-[#111827] border border-slate-800 rounded-xl p-5">
-          <div className="text-xs font-medium text-slate-400">
-            Estado del plan semanal (Día {weeklyPlan.dayOfWeekIndex}/7)
+          <div className="text-xs font-medium text-slate-400">Avance general del Privado</div>
+          <div className="mt-2 flex items-baseline gap-2 flex-wrap">
+            <span className="text-3xl font-bold font-mono-tabular text-slate-100">
+              {courseProgressSummary.totalClosed} / {courseProgressSummary.totalCourses}
+            </span>
+            <span className="text-sm text-slate-400">cursos</span>
+            <span className="text-xs font-mono-tabular font-semibold text-sky-400">
+              ({courseProgressSummary.closedPct}%)
+            </span>
           </div>
-          <div
-            className={`mt-2 text-2xl font-bold font-display ${getPlanStatusColor(
-              weeklyPlan.status
-            )}`}
-          >
-            {weeklyPlan.status}
-          </div>
-          <div className="mt-2 text-xs text-slate-400 font-mono-tabular">
-            {weeklyPlan.weekStudyHours.toFixed(1)} / {weeklyPlan.studyGoalHours} h esta semana (
-            {studyGoalPct}%)
+          <div className="mt-2 text-xs text-slate-400">
+            {courseProgressSummary.preMastersRemaining > 0 ? (
+              <>
+                Faltan{' '}
+                <strong className="font-mono-tabular text-slate-200">
+                  {courseProgressSummary.preMastersRemaining}
+                </strong>{' '}
+                de{' '}
+                <span className="font-mono-tabular">
+                  {courseProgressSummary.preMastersTotal}
+                </span>{' '}
+                antes del 11 ene
+              </>
+            ) : (
+              <span className="text-emerald-400">
+                Meta previa al 11 ene completada ({courseProgressSummary.preMastersClosed}/
+                {courseProgressSummary.preMastersTotal})
+              </span>
+            )}
           </div>
         </div>
 
@@ -195,9 +241,11 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           <div className="text-xs font-medium text-slate-400">Horas acumuladas de estudio</div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-3xl font-bold font-mono-tabular text-slate-100">
-              {totals.studyHours.toFixed(1)}
+              {formatDurationHm(totals.studyHours)}
             </span>
-            <span className="text-sm text-slate-400">horas totales</span>
+            <span className="text-xs font-mono-tabular text-slate-500">
+              ({totals.studyHours.toFixed(1)} h)
+            </span>
           </div>
           <div className="mt-2 text-xs text-slate-400 font-mono-tabular">
             {streak.totalStudyDays} días activos · {studySessions.length}{' '}
@@ -239,8 +287,8 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                   Horas efectivas de estudio por día
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Semana actual: {formatShortDateEs(weeklyPlan.weekStartISO)} –{' '}
-                  {formatShortDateEs(weeklyPlan.weekEndISO)}
+                  Constancia diaria · Semana actual: {formatShortDateEs(weeklyPlan.weekStartISO)}{' '}
+                  – {formatShortDateEs(weeklyPlan.weekEndISO)}
                 </p>
               </div>
               <div className="flex items-center gap-1 p-1 bg-[#0B1120] border border-slate-800 rounded-lg">
@@ -272,36 +320,28 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             <DailyHoursChart series={dailySeries} />
           </div>
 
-          <div className="mt-6 pt-5 border-t border-slate-800/80 space-y-3">
-            <div className="text-xs text-slate-300 leading-relaxed">
-              {weeklyPlan.statusDetail}
+          <div className="mt-6 pt-5 border-t border-slate-800/80 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <div className="text-xs text-slate-400">Promedio diario (últimos 7 días)</div>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="text-xl font-semibold font-mono-tabular text-slate-100">
+                  {formatDurationHm(weeklyPlan.last7DaysAvgHours)}
+                </span>
+                <span className="text-xs font-mono-tabular text-slate-500">
+                  ({weeklyPlan.last7DaysAvgHours.toFixed(1)} h/día)
+                </span>
+              </div>
             </div>
 
-            <div>
-              <div className="flex items-baseline justify-between text-xs mb-1.5">
-                <span className="text-slate-300 font-medium">Meta semanal de estudio</span>
-                <span className="font-mono-tabular text-slate-200">
-                  {weeklyPlan.weekStudyHours.toFixed(1)} / {weeklyPlan.studyGoalHours} h (
-                  {studyGoalPct}%)
+            <div className="sm:border-l sm:border-slate-800/80 sm:pl-4">
+              <div className="text-xs text-slate-400">Total de horas esta semana</div>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="text-xl font-semibold font-mono-tabular text-sky-300">
+                  {formatDurationHm(weeklyPlan.weekStudyHours)}
                 </span>
-              </div>
-              <div className="relative h-2 w-full rounded-full bg-[#0B1120] overflow-visible">
-                <div
-                  className="h-full rounded-full bg-sky-400 transition-all duration-200"
-                  style={{ width: `${studyGoalPct}%` }}
-                />
-                <div
-                  title={`Ritmo esperado hoy: ${weeklyPlan.expectedStudyToDate.toFixed(1)} h`}
-                  className="absolute -top-1 h-4 w-0.5 bg-slate-300/80"
-                  style={{ left: `${expectedStudyPct}%` }}
-                />
-              </div>
-              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 font-mono-tabular">
-                <span>
-                  Esperado al día {weeklyPlan.dayOfWeekIndex}:{' '}
-                  {weeklyPlan.expectedStudyToDate.toFixed(1)} h
+                <span className="text-xs font-mono-tabular text-slate-500">
+                  ({weeklyPlan.weekStudyHours.toFixed(1)} h)
                 </span>
-                <span>Ritmo necesario: {weeklyPlan.dailyStudyNeeded.toFixed(1)} h/día</span>
               </div>
             </div>
           </div>
@@ -313,33 +353,59 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
               Horas acumuladas por área y curso
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Verifica el equilibrio entre las tres áreas obligatorias del privado.
+              Avance de cursos y tiempo invertido por bloque de estudio.
             </p>
           </div>
 
           <div className="mt-5 space-y-4">
             {areaDiagnostics.map((item) => {
-              const pct = Math.round(item.hoursShare * 100);
+              const areaCourseList = courses.filter((c) => c.area === item.area);
+              const totalCount = areaCourseList.length;
+              const closedCount = areaCourseList.filter((c) => c.status === 'Cerrado').length;
+              const inProgressCount = areaCourseList.filter(
+                (c) => c.status === 'En progreso'
+              ).length;
+              const closedWidthPct = totalCount > 0 ? (closedCount / totalCount) * 100 : 0;
+              const inProgressWidthPct =
+                totalCount > 0 ? (inProgressCount / totalCount) * 100 : 0;
+
               return (
                 <div key={item.area}>
                   <div className="flex items-baseline justify-between gap-2 text-sm">
-                    <div className="min-w-0 flex items-center gap-2">
-                      <span className="font-medium text-slate-200 truncate">{item.area}</span>
-                      {item.isNeglected && (
-                        <span className="text-xs text-amber-400 whitespace-nowrap shrink-0">
-                          · Área descuidada
-                        </span>
-                      )}
-                    </div>
-                    <span className="font-mono-tabular text-xs text-slate-200 whitespace-nowrap shrink-0">
-                      {item.totalHours.toFixed(1)} h ({pct}%)
+                    <span className="font-medium text-slate-100 truncate">{item.area}</span>
+                    <span className="font-mono-tabular text-xs text-slate-300 whitespace-nowrap shrink-0">
+                      {formatDurationHm(item.totalHours)}
                     </span>
                   </div>
-                  <div className="mt-1.5 h-2 w-full rounded-full bg-[#0B1120] overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${AREA_META[item.area].barClass}`}
-                      style={{ width: `${pct}%` }}
-                    />
+                  <div className="mt-0.5 flex items-center justify-between gap-2 text-xs text-slate-400 font-mono-tabular">
+                    <span>
+                      <strong className="text-slate-200 font-medium">
+                        {closedCount}/{totalCount} cerrados
+                      </strong>
+                      {inProgressCount > 0 && (
+                        <>
+                          {' · '}
+                          <span className={AREA_META[item.area].textClass}>
+                            {inProgressCount} en progreso
+                          </span>
+                        </>
+                      )}
+                    </span>
+                    <span className="text-slate-500">{Math.round(closedWidthPct)}%</span>
+                  </div>
+                  <div className="mt-1.5 h-2 w-full rounded-full bg-[#0B1120] overflow-hidden flex">
+                    {closedWidthPct > 0 && (
+                      <div
+                        className={`h-full ${AREA_META[item.area].barClass} transition-all duration-200`}
+                        style={{ width: `${closedWidthPct}%` }}
+                      />
+                    )}
+                    {inProgressWidthPct > 0 && (
+                      <div
+                        className={`h-full ${AREA_META[item.area].inProgressBarClass} transition-all duration-200`}
+                        style={{ width: `${inProgressWidthPct}%` }}
+                      />
+                    )}
                   </div>
                 </div>
               );
@@ -383,7 +449,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                       </div>
                     </div>
                     <div className="font-mono-tabular text-slate-100 font-medium whitespace-nowrap shrink-0">
-                      {course.totalHours.toFixed(1)} h
+                      {formatDurationHm(course.totalHours)}
                     </div>
                   </div>
                 ))}
@@ -577,39 +643,77 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         </div>
 
         <div className="lg:col-span-5 bg-[#111827] border border-slate-800 rounded-xl p-6">
-          <h2 className="text-base font-semibold text-slate-100">
-            Notas y obstáculos de estudio
-          </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Bloqueos conceptuales o de enfoque detectados en tus sesiones recientes.
-          </p>
-
-          {recentStudyNotes.length === 0 ? (
-            <p className="text-sm text-slate-500 mt-5 pt-4 border-t border-slate-800/80">
-              Cuando anotes obstáculos o temas que debes reforzar en tus sesiones de estudio,
-              aparecerán aquí.
-            </p>
-          ) : (
-            <div className="mt-4 divide-y divide-slate-800/80">
-              {recentStudyNotes.map((item) => (
-                <div key={item.id} className="py-3.5 first:pt-2 last:pb-0">
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
-                    <span className="font-mono-tabular text-slate-300">
-                      {formatShortDateEs(item.date)}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span className={AREA_META[item.area].textClass}>
-                      {AREA_META[item.area].shortLabel}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono-tabular">Sesión #{item.sessionNumber}</span>
-                  </div>
-                  <p className="text-sm text-slate-200 mt-1 leading-relaxed whitespace-pre-line">
-                    {item.notes}
-                  </p>
-                </div>
-              ))}
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-baseline gap-2 flex-wrap">
+                <h2 className="text-base font-semibold text-slate-100">
+                  Notas y obstáculos de estudio
+                </h2>
+                <span className="text-xs font-mono-tabular text-slate-500">
+                  ({recentStudyNotes.length})
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {isNotesCollapsed
+                  ? recentStudyNotes.length === 0
+                    ? 'Sin notas recientes registradas.'
+                    : `${recentStudyNotes.length} ${
+                        recentStudyNotes.length === 1 ? 'nota reciente oculta' : 'notas recientes ocultas'
+                      } · Haz clic en expandir para revisarlas.`
+                  : 'Bloqueos conceptuales o de enfoque detectados en tus sesiones recientes.'}
+              </p>
             </div>
+
+            <button
+              type="button"
+              onClick={handleToggleNotesCard}
+              aria-expanded={!isNotesCollapsed}
+              aria-label={
+                isNotesCollapsed
+                  ? 'Expandir notas y obstáculos de estudio'
+                  : 'Minimizar notas y obstáculos de estudio'
+              }
+              className="h-8 px-2.5 rounded-lg border border-slate-800 bg-[#0B1120] hover:bg-slate-800/80 text-xs font-medium text-slate-300 hover:text-slate-100 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span>{isNotesCollapsed ? 'Expandir' : 'Minimizar'}</span>
+              {isNotesCollapsed ? (
+                <ChevronDown className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronUp className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
+
+          {!isNotesCollapsed && (
+            <>
+              {recentStudyNotes.length === 0 ? (
+                <p className="text-sm text-slate-500 mt-5 pt-4 border-t border-slate-800/80">
+                  Cuando anotes obstáculos o temas que debes reforzar en tus sesiones de estudio,
+                  aparecerán aquí.
+                </p>
+              ) : (
+                <div className="mt-4 divide-y divide-slate-800/80 max-h-[28rem] overflow-y-auto pr-1">
+                  {recentStudyNotes.map((item) => (
+                    <div key={item.id} className="py-3.5 first:pt-2 last:pb-0">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
+                        <span className="font-mono-tabular text-slate-300">
+                          {formatShortDateEs(item.date)}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className={AREA_META[item.area].textClass}>
+                          {AREA_META[item.area].shortLabel}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono-tabular">Sesión #{item.sessionNumber}</span>
+                      </div>
+                      <p className="text-sm text-slate-200 mt-1 leading-relaxed whitespace-pre-line">
+                        {item.notes}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
       </section>

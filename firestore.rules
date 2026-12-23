@@ -56,6 +56,13 @@ service cloud.firestore {
         && dateStr.matches('^\\d{4}-\\d{2}-\\d{2}$');
     }
 
+    function isValidCourseStatus(status) {
+      return status is string
+        && status.size() >= 1
+        && status.size() <= 20
+        && status in ['Pendiente', 'En progreso', 'Cerrado'];
+    }
+
     // Master Gate: Verifies parent workspace exists (supports atomic batch bootstrap via existsAfter)
     function hasParentWorkspace(userId) {
       return existsAfter(/databases/$(database)/documents/users/$(userId))
@@ -73,13 +80,21 @@ service cloud.firestore {
 
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'coursesSeeded', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'coursesSeeded',
+          'officialCoursesV3Seeded',
+          'createdAt',
+          'updatedAt'
+        ])
         && isValidId(data.uid)
         && data.uid == request.auth.uid
         && data.uid == userId
         && data.displayName is string
         && data.displayName.size() <= 120
         && (!('coursesSeeded' in data) || data.coursesSeeded is bool)
+        && (!('officialCoursesV3Seeded' in data) || data.officialCoursesV3Seeded is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -178,7 +193,7 @@ service cloud.firestore {
 
     function isValidCustomCourse(data, userId) {
       return data.keys().hasAll(['uid', 'area', 'name', 'createdAt'])
-        && data.keys().hasOnly(['uid', 'area', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'area', 'name', 'status', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.uid == request.auth.uid
         && data.uid == userId
@@ -186,6 +201,7 @@ service cloud.firestore {
         && data.name is string
         && data.name.size() >= 1
         && data.name.size() <= 160
+        && (!('status' in data) || isValidCourseStatus(data.status))
         && data.createdAt is timestamp
         && (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
@@ -208,7 +224,12 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'coursesSeeded', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'coursesSeeded',
+          'officialCoursesV3Seeded',
+          'updatedAt'
+        ]);
 
       allow delete: if false;
 
@@ -314,7 +335,11 @@ service cloud.firestore {
           && incoming().area == existing().area
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'status', 'updatedAt'])
+          )
           && parentWorkspaceExists(userId);
 
         allow delete: if isVerifiedOwner(userId)

@@ -1,11 +1,19 @@
 export type StudyArea =
-  | 'Diseño Mecánico'
   | 'Conversión de Energía'
+  | 'Diseño Mecánico'
   | 'Procesos de Fabricación';
 
+export type CourseStatus = 'Pendiente' | 'En progreso' | 'Cerrado';
+
+export const COURSE_STATUS_ORDER: readonly CourseStatus[] = [
+  'Pendiente',
+  'En progreso',
+  'Cerrado',
+] as const;
+
 export const STUDY_AREAS: readonly StudyArea[] = [
-  'Diseño Mecánico',
   'Conversión de Energía',
+  'Diseño Mecánico',
   'Procesos de Fabricación',
 ] as const;
 
@@ -16,58 +24,91 @@ export const AREA_META: Record<
     referenceBook: string;
     accentHex: string;
     barClass: string;
+    inProgressBarClass: string;
     textClass: string;
+    borderAccentClass: string;
   }
 > = {
-  'Diseño Mecánico': {
-    shortLabel: 'Diseño',
-    referenceBook: 'Shigley · Hibbeler · Elementos de Máquinas',
-    accentHex: '#38BDF8',
-    barClass: 'bg-sky-400',
-    textClass: 'text-sky-400',
-  },
   'Conversión de Energía': {
     shortLabel: 'Energía',
-    referenceBook: 'Çengel · Fluidos · Transferencia de Calor',
+    referenceBook: 'Termodinámica · Transferencia · Máquinas Térmicas y Eléctricas',
     accentHex: '#F59E0B',
     barClass: 'bg-amber-400',
+    inProgressBarClass: 'bg-amber-400/35',
     textClass: 'text-amber-400',
+    borderAccentClass: 'border-amber-400/60',
+  },
+  'Diseño Mecánico': {
+    shortLabel: 'Diseño',
+    referenceBook: 'Sólidos · Mecanismos · Vibraciones · Diseño de Máquinas',
+    accentHex: '#38BDF8',
+    barClass: 'bg-sky-400',
+    inProgressBarClass: 'bg-sky-400/35',
+    textClass: 'text-sky-400',
+    borderAccentClass: 'border-sky-400/60',
   },
   'Procesos de Fabricación': {
     shortLabel: 'Fabricación',
-    referenceBook: 'Groover · Callister · Maquinado y Metalurgia',
+    referenceBook: 'Materiales · Metalurgia · Procesos · CAM',
     accentHex: '#10B981',
     barClass: 'bg-emerald-400',
+    inProgressBarClass: 'bg-emerald-400/35',
     textClass: 'text-emerald-400',
+    borderAccentClass: 'border-emerald-400/60',
   },
 };
 
-export const DEFAULT_COURSES_BY_AREA: Record<StudyArea, string[]> = {
-  'Diseño Mecánico': [
-    'Shigley — Diseño en Ingeniería Mecánica',
-    'Mecánica de Materiales (Hibbeler / Beer)',
-    'Elementos de Máquinas y Transmisiones',
-    'Análisis de Esfuerzos y Teorías de Falla',
-    'Estática y Dinámica de Mecanismos',
-    'Vibraciones Mecánicas',
-  ],
+export interface OfficialCourseSeed {
+  name: string;
+  initialStatus: CourseStatus;
+}
+
+export const OFFICIAL_COURSES_BY_AREA: Record<StudyArea, readonly OfficialCourseSeed[]> = {
   'Conversión de Energía': [
-    'Termodinámica (Çengel & Boles)',
-    'Mecánica de Fluidos (White / Mott)',
-    'Transferencia de Calor (Incropera / Çengel)',
-    'Ciclos de Potencia y Refrigeración',
-    'Turbomáquinas y Sistemas Hidráulicos',
-    'Eficiencia y Auditoría Energética',
+    { name: 'Termodinámica I', initialStatus: 'Cerrado' },
+    { name: 'Termodinámica II', initialStatus: 'Cerrado' },
+    { name: 'Transferencia de calor', initialStatus: 'Cerrado' },
+    { name: 'Plantas de vapor', initialStatus: 'En progreso' },
+    { name: 'Motores de combustión interna', initialStatus: 'Pendiente' },
+    { name: 'Refrigeración y aire acondicionado', initialStatus: 'Pendiente' },
+    { name: 'Eficiencia energética', initialStatus: 'Pendiente' },
+    { name: 'Ingeniería eléctrica I', initialStatus: 'Pendiente' },
+    { name: 'Ingeniería eléctrica II', initialStatus: 'Pendiente' },
+    { name: 'Motores eléctricos [nuevo]', initialStatus: 'Pendiente' },
+    { name: 'Máquinas accionadas por energía no convencional [nuevo]', initialStatus: 'Pendiente' },
+  ],
+  'Diseño Mecánico': [
+    { name: 'Mecánica de sólidos I', initialStatus: 'En progreso' },
+    { name: 'Mecánica de sólidos II', initialStatus: 'Pendiente' },
+    { name: 'Mecanismos', initialStatus: 'Pendiente' },
+    { name: 'Teoría de Vibraciones', initialStatus: 'Pendiente' },
+    { name: 'Diseño de Máquinas I', initialStatus: 'Pendiente' },
+    { name: 'Diseño de Máquinas II', initialStatus: 'Pendiente' },
+    { name: 'Diseño de Máquinas III', initialStatus: 'Pendiente' },
   ],
   'Procesos de Fabricación': [
-    'Manufactura Moderna (Groover)',
-    'Ciencia e Ingeniería de Materiales (Callister)',
-    'Procesos de Maquinado y CNC',
-    'Fundición, Conformado y Soldadura',
-    'Metrología, Tolerancias y Control de Calidad',
-    'Tratamientos Térmicos y Metalurgia',
+    { name: 'Ciencia de los materiales', initialStatus: 'En progreso' },
+    { name: 'Metalurgia Mecánica', initialStatus: 'Pendiente' },
+    { name: 'Procesos de Fabricación I', initialStatus: 'Pendiente' },
+    { name: 'Procesos de Fabricación II', initialStatus: 'Pendiente' },
+    { name: 'Fabricación Asistida por Computadora', initialStatus: 'Pendiente' },
   ],
 };
+
+export const DEFAULT_COURSES_BY_AREA: Record<StudyArea, string[]> = {
+  'Conversión de Energía': OFFICIAL_COURSES_BY_AREA['Conversión de Energía'].map((c) => c.name),
+  'Diseño Mecánico': OFFICIAL_COURSES_BY_AREA['Diseño Mecánico'].map((c) => c.name),
+  'Procesos de Fabricación': OFFICIAL_COURSES_BY_AREA['Procesos de Fabricación'].map(
+    (c) => c.name
+  ),
+};
+
+export const MILESTONE_MASTERS_START_ISO = '2027-01-11';
+export const MILESTONE_PRIVATE_EXAM_ISO = '2027-01-30';
+export const PRE_MASTERS_AREAS: readonly StudyArea[] = [
+  'Conversión de Energía',
+  'Diseño Mecánico',
+] as const;
 
 export const WEEKLY_STUDY_GOAL_HOURS = 40;
 export const WEEKLY_JOB_GOAL_HOURS = 10;
@@ -76,6 +117,7 @@ export interface CourseItem {
   id: string;
   area: StudyArea;
   name: string;
+  status: CourseStatus;
 }
 
 export interface StudySessionEntry {
@@ -150,6 +192,7 @@ export interface WeeklyPlanMetrics {
   dayOfWeekIndex: number; // 1 (Mon) to 7 (Sun)
   daysRemainingIncludingToday: number;
   weekStudyHours: number;
+  last7DaysAvgHours: number;
   weekJobHours: number;
   weekApplications: number;
   expectedStudyToDate: number;

@@ -22,10 +22,12 @@ import {
   WeeklyPlanMetrics,
 } from '../types/study';
 import {
+  formatDurationHm,
   formatFullDateEs,
   formatShortDateEs,
   getNextSessionNumberForDate,
   getTodayISO,
+  hoursToHoursMinutes,
 } from '../utils/analytics';
 
 export type LogFormMode = 'study' | 'job';
@@ -62,7 +64,8 @@ interface StudyFormState {
   area: StudyArea;
   course: string;
   topics: string;
-  studyHours: string;
+  studyHoursInt: string;
+  studyMinutesInt: string;
   soloExercises: string;
   guidedExercises: string;
   notes: string;
@@ -81,13 +84,15 @@ function buildInitialStudyState(
   dateOverride?: string
 ): StudyFormState {
   if (entry) {
+    const { hours, minutes } = hoursToHoursMinutes(entry.studyHours);
     return {
       date: entry.date,
       sessionNumber: String(entry.sessionNumber || 1),
       area: entry.area,
       course: entry.course,
       topics: entry.topics,
-      studyHours: String(entry.studyHours),
+      studyHoursInt: String(hours),
+      studyMinutesInt: String(minutes),
       soloExercises: String(entry.soloExercises),
       guidedExercises: String(entry.guidedExercises),
       notes: entry.notes,
@@ -98,10 +103,11 @@ function buildInitialStudyState(
   return {
     date: targetDate,
     sessionNumber: String(nextSession),
-    area: 'Diseño Mecánico',
+    area: 'Conversión de Energía',
     course: '',
     topics: '',
-    studyHours: '2.5',
+    studyHoursInt: '2',
+    studyMinutesInt: '0',
     soloExercises: '0',
     guidedExercises: '0',
     notes: '',
@@ -382,7 +388,8 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
     e.preventDefault();
     setErrorMsg(null);
 
-    const studyHours = parseFloat(studyForm.studyHours) || 0;
+    const parsedHours = Math.max(0, parseInt(studyForm.studyHoursInt, 10) || 0);
+    const parsedMinutes = parseInt(studyForm.studyMinutesInt, 10) || 0;
     const sessionNum = Math.max(1, parseInt(studyForm.sessionNumber, 10) || 1);
     const courseTrimmed = studyForm.course.trim();
 
@@ -394,10 +401,21 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
       setErrorMsg('Selecciona o escribe el curso específico dentro del área elegida.');
       return;
     }
-    if (studyHours <= 0) {
-      setErrorMsg('Ingresa las horas efectivas de estudio mayores a 0.');
+    if (parsedMinutes < 0 || parsedMinutes > 59) {
+      setErrorMsg('Ingresa los minutos exactos entre 0 y 59.');
       return;
     }
+    const totalMinutes = parsedHours * 60 + parsedMinutes;
+    if (totalMinutes <= 0) {
+      setErrorMsg('Ingresa un tiempo efectivo de estudio mayor a 0 minutos.');
+      return;
+    }
+    if (totalMinutes > 24 * 60) {
+      setErrorMsg('El tiempo de estudio por sesión no puede exceder 24 horas.');
+      return;
+    }
+
+    const studyHours = Number((totalMinutes / 60).toFixed(4));
 
     if (!exactCourseMatch) {
       void onAddCourse(studyForm.area, courseTrimmed);
@@ -1176,25 +1194,49 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
-                      <label
-                        htmlFor="study-hours"
-                        className="block text-xs font-medium text-slate-300 mb-1.5"
-                      >
-                        Horas efectivas de estudio
-                      </label>
-                      <input
-                        id="study-hours"
-                        type="number"
-                        step="0.25"
-                        min="0"
-                        max="24"
-                        value={studyForm.studyHours}
-                        onChange={(e) =>
-                          setStudyForm((p) => ({ ...p, studyHours: e.target.value }))
-                        }
-                        required
-                        className="w-full h-10 px-3 rounded-lg bg-[#0B1120] border border-slate-700/90 text-slate-100 text-sm font-mono-tabular focus:outline-none focus:ring-2 focus:ring-sky-400/70 focus:border-sky-400"
-                      />
+                      <span className="block text-xs font-medium text-slate-300 mb-1.5">
+                        Tiempo efectivo de estudio
+                      </span>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="relative">
+                          <input
+                            id="study-hours"
+                            type="number"
+                            step="1"
+                            min="0"
+                            max="24"
+                            value={studyForm.studyHoursInt}
+                            onChange={(e) =>
+                              setStudyForm((p) => ({ ...p, studyHoursInt: e.target.value }))
+                            }
+                            aria-label="Horas efectivas de estudio"
+                            required
+                            className="w-full h-10 pl-3 pr-7 rounded-lg bg-[#0B1120] border border-slate-700/90 text-slate-100 text-sm font-mono-tabular focus:outline-none focus:ring-2 focus:ring-sky-400/70 focus:border-sky-400"
+                          />
+                          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-500 font-mono-tabular">
+                            h
+                          </span>
+                        </div>
+                        <div className="relative">
+                          <input
+                            id="study-minutes"
+                            type="number"
+                            step="1"
+                            min="0"
+                            max="59"
+                            value={studyForm.studyMinutesInt}
+                            onChange={(e) =>
+                              setStudyForm((p) => ({ ...p, studyMinutesInt: e.target.value }))
+                            }
+                            aria-label="Minutos efectivos de estudio"
+                            required
+                            className="w-full h-10 pl-3 pr-10 rounded-lg bg-[#0B1120] border border-slate-700/90 text-slate-100 text-sm font-mono-tabular focus:outline-none focus:ring-2 focus:ring-sky-400/70 focus:border-sky-400"
+                          />
+                          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-500 font-mono-tabular">
+                            min
+                          </span>
+                        </div>
+                      </div>
                     </div>
 
                     <div>
@@ -1460,7 +1502,7 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
               <div>
                 <div className="text-xs text-slate-400">Estudio</div>
                 <div className="text-xl font-semibold font-mono-tabular text-slate-100 mt-0.5">
-                  {todayStats.studyHours.toFixed(1)}h
+                  {formatDurationHm(todayStats.studyHours)}
                 </div>
               </div>
               <div>
@@ -1479,21 +1521,21 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
 
             <div className="mt-5 pt-4 border-t border-slate-800/80 space-y-2.5 text-xs">
               <div className="flex justify-between text-slate-300">
-                <span>Restante estudio ({weeklyPlan.studyGoalHours} h/sem)</span>
+                <span>Total esta semana</span>
                 <span className="font-mono-tabular text-sky-300">
-                  {weeklyPlan.studyRemaining.toFixed(1)} h
+                  {formatDurationHm(weeklyPlan.weekStudyHours)}
                 </span>
               </div>
               <div className="flex justify-between text-slate-300">
-                <span>Ritmo diario estudio</span>
+                <span>Promedio últimos 7 días</span>
                 <span className="font-mono-tabular text-slate-200">
-                  {weeklyPlan.dailyStudyNeeded.toFixed(1)} h/día
+                  {formatDurationHm(weeklyPlan.last7DaysAvgHours)}/día
                 </span>
               </div>
               <div className="flex justify-between text-slate-300">
-                <span>Restante empleo (10 h/sem)</span>
-                <span className="font-mono-tabular text-amber-300">
-                  {weeklyPlan.jobRemaining.toFixed(1)} h
+                <span>Cursos cerrados</span>
+                <span className="font-mono-tabular text-emerald-400">
+                  {courses.filter((c) => c.status === 'Cerrado').length} / {courses.length}
                 </span>
               </div>
             </div>
@@ -1534,7 +1576,7 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
                           </span>
                           <span aria-hidden="true">·</span>
                           <span className="font-mono-tabular text-slate-300">
-                            {entry.studyHours.toFixed(1)}h
+                            {formatDurationHm(entry.studyHours)}
                           </span>
                         </div>
                         <div className="text-sm font-medium text-slate-200 truncate mt-0.5">

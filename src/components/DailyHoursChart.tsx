@@ -1,44 +1,11 @@
 import React, { useEffect, useRef } from 'react';
-import Chart, { Plugin } from 'chart.js/auto';
-import { DailySeriesPoint, WEEKLY_STUDY_GOAL_HOURS } from '../types/study';
+import Chart from 'chart.js/auto';
+import { DailySeriesPoint } from '../types/study';
+import { formatDurationHm } from '../utils/analytics';
 
 interface DailyHoursChartProps {
   series: DailySeriesPoint[];
 }
-
-const DAILY_STUDY_PACE = WEEKLY_STUDY_GOAL_HOURS / 7; // ~5.71 h/day to hit 40h/week
-
-const paceReferenceLinePlugin: Plugin<'bar'> = {
-  id: 'paceReferenceLine',
-  afterDatasetsDraw(chart) {
-    const { ctx, chartArea, scales } = chart;
-    const yScale = scales.y;
-    if (!yScale || !chartArea) return;
-
-    const yPos = yScale.getPixelForValue(DAILY_STUDY_PACE);
-    if (yPos < chartArea.top || yPos > chartArea.bottom) return;
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.setLineDash([5, 4]);
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
-    ctx.lineWidth = 1;
-    ctx.moveTo(chartArea.left, yPos);
-    ctx.lineTo(chartArea.right, yPos);
-    ctx.stroke();
-
-    ctx.setLineDash([]);
-    ctx.fillStyle = '#94A3B8';
-    ctx.font = '500 10px "JetBrains Mono", monospace';
-    ctx.textAlign = 'right';
-    ctx.fillText(
-      `Ritmo ${WEEKLY_STUDY_GOAL_HOURS}h/sem (${DAILY_STUDY_PACE.toFixed(1)}h/d)`,
-      chartArea.right - 2,
-      yPos - 5
-    );
-    ctx.restore();
-  },
-};
 
 export const DailyHoursChart: React.FC<DailyHoursChartProps> = ({ series }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -53,7 +20,7 @@ export const DailyHoursChart: React.FC<DailyHoursChartProps> = ({ series }) => {
       chartRef.current = null;
     }
 
-    const maxVal = Math.max(6.5, ...series.map((p) => p.studyHours));
+    const maxVal = Math.max(4, ...series.map((p) => p.studyHours));
 
     chartRef.current = new Chart(canvas, {
       type: 'bar',
@@ -61,7 +28,7 @@ export const DailyHoursChart: React.FC<DailyHoursChartProps> = ({ series }) => {
         labels: series.map((p) => p.label),
         datasets: [
           {
-            label: 'Estudio efectivo (h)',
+            label: 'Estudio efectivo',
             data: series.map((p) => p.studyHours),
             backgroundColor: '#38BDF8',
             hoverBackgroundColor: '#7DD3FC',
@@ -98,6 +65,10 @@ export const DailyHoursChart: React.FC<DailyHoursChartProps> = ({ series }) => {
               size: 11,
             },
             callbacks: {
+              label(context) {
+                const val = Number(context.parsed.y) || 0;
+                return `Estudio efectivo: ${formatDurationHm(val)}`;
+              },
               afterBody(items) {
                 const idx = items[0]?.dataIndex;
                 if (idx === undefined) return '';
@@ -153,7 +124,6 @@ export const DailyHoursChart: React.FC<DailyHoursChartProps> = ({ series }) => {
           },
         },
       },
-      plugins: [paceReferenceLinePlugin],
     });
 
     return () => {
