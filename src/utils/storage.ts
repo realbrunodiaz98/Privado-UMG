@@ -89,6 +89,11 @@ export function loadStoredData(): {
             .map((item) => ({
               ...item,
               area: normalizeStoredArea(item.area),
+              oralDefenseRounds: Math.max(0, Math.round(Number(item.oralDefenseRounds) || 0)),
+              oralQuestionsPerRound: Math.max(
+                0,
+                Math.round(Number(item.oralQuestionsPerRound) || 0)
+              ),
             }))
         : [];
 

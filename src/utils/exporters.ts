@@ -24,6 +24,9 @@ export function exportEntriesToCSV(
     'Ejercicios por Cuenta Propia',
     'Ejercicios con Ayuda (Libro/IA)',
     'Autonomía (%)',
+    'Rondas de Defensa Oral',
+    'Preguntas por Ronda',
+    'Total Preguntas Orales',
     'Horas Búsqueda de Empleo',
     'Aplicaciones Enviadas',
     'Notas u Obstáculos',
@@ -32,6 +35,8 @@ export function exportEntriesToCSV(
   const studyRows = studySessions.map((e) => {
     const totalEx = (e.soloExercises || 0) + (e.guidedExercises || 0);
     const autonomyPct = totalEx > 0 ? `${Math.round((e.soloExercises / totalEx) * 100)}%` : 'N/A';
+    const oralRounds = e.oralDefenseRounds ?? 0;
+    const oralPerRound = e.oralQuestionsPerRound ?? 0;
 
     return {
       sortKey: `${e.date}-0-${String(e.sessionNumber).padStart(2, '0')}`,
@@ -46,6 +51,9 @@ export function exportEntriesToCSV(
         e.soloExercises,
         e.guidedExercises,
         autonomyPct,
+        oralRounds,
+        oralPerRound,
+        oralRounds * oralPerRound,
         '',
         '',
         e.notes,
@@ -58,6 +66,9 @@ export function exportEntriesToCSV(
     cols: [
       j.date,
       'Empleo Remoto',
+      '',
+      '',
+      '',
       '',
       '',
       '',

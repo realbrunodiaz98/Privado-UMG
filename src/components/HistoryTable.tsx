@@ -73,12 +73,18 @@ export const HistoryTable: React.FC<HistoryTableProps> = ({
   const studyTotals = useMemo(
     () =>
       filteredStudy.reduce(
-        (acc, e) => ({
-          hours: acc.hours + (Number(e.studyHours) || 0),
-          solo: acc.solo + (Number(e.soloExercises) || 0),
-          guided: acc.guided + (Number(e.guidedExercises) || 0),
-        }),
-        { hours: 0, solo: 0, guided: 0 }
+        (acc, e) => {
+          const rounds = Number(e.oralDefenseRounds) || 0;
+          const qPerRound = Number(e.oralQuestionsPerRound) || 0;
+          return {
+            hours: acc.hours + (Number(e.studyHours) || 0),
+            solo: acc.solo + (Number(e.soloExercises) || 0),
+            guided: acc.guided + (Number(e.guidedExercises) || 0),
+            oralRounds: acc.oralRounds + rounds,
+            oralQuestions: acc.oralQuestions + rounds * qPerRound,
+          };
+        },
+        { hours: 0, solo: 0, guided: 0, oralRounds: 0, oralQuestions: 0 }
       ),
     [filteredStudy]
   );
@@ -209,6 +215,21 @@ export const HistoryTable: React.FC<HistoryTableProps> = ({
               {studyTotals.solo} propios / {studyTotals.guided} con ayuda
             </strong>
           </span>
+          {studyTotals.oralRounds > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>
+                Defensa oral:{' '}
+                <strong className="text-sky-300 font-mono-tabular">
+                  {studyTotals.oralRounds}{' '}
+                  {studyTotals.oralRounds === 1 ? 'ronda' : 'rondas'}
+                  {studyTotals.oralQuestions > 0
+                    ? ` (${studyTotals.oralQuestions} preguntas)`
+                    : ''}
+                </strong>
+              </span>
+            </>
+          )}
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-x-6 gap-y-1 px-1 text-xs text-slate-400">
@@ -269,6 +290,7 @@ export const HistoryTable: React.FC<HistoryTableProps> = ({
                     <th className="py-3 px-4">Temas y notas</th>
                     <th className="py-3 px-4 text-right whitespace-nowrap">Horas</th>
                     <th className="py-3 px-4 text-right whitespace-nowrap">Propios / Ayuda</th>
+                    <th className="py-3 px-4 text-right whitespace-nowrap">Defensa oral</th>
                     <th className="py-3 px-4 text-right whitespace-nowrap">Acciones</th>
                   </tr>
                 </thead>
@@ -277,6 +299,9 @@ export const HistoryTable: React.FC<HistoryTableProps> = ({
                     const totalEx = entry.soloExercises + entry.guidedExercises;
                     const pct =
                       totalEx > 0 ? Math.round((entry.soloExercises / totalEx) * 100) : null;
+                    const oralRounds = entry.oralDefenseRounds ?? 0;
+                    const oralPerRound = entry.oralQuestionsPerRound ?? 0;
+                    const oralTotalQ = oralRounds * oralPerRound;
 
                     return (
                       <tr
@@ -319,21 +344,44 @@ export const HistoryTable: React.FC<HistoryTableProps> = ({
                         </td>
 
                         <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                          <div className="font-mono-tabular text-slate-100">
-                            {entry.soloExercises} / {entry.guidedExercises}
-                          </div>
-                          {pct !== null && (
-                            <div
-                              className={`text-xs font-mono-tabular mt-0.5 ${
-                                pct >= 65
-                                  ? 'text-emerald-400'
-                                  : pct >= 50
-                                  ? 'text-amber-400'
-                                  : 'text-red-400'
-                              }`}
-                            >
-                              {pct}% autón.
-                            </div>
+                          {totalEx === 0 && oralRounds > 0 ? (
+                            <span className="font-mono-tabular text-slate-600">—</span>
+                          ) : (
+                            <>
+                              <div className="font-mono-tabular text-slate-100">
+                                {entry.soloExercises} / {entry.guidedExercises}
+                              </div>
+                              {pct !== null && (
+                                <div
+                                  className={`text-xs font-mono-tabular mt-0.5 ${
+                                    pct >= 65
+                                      ? 'text-emerald-400'
+                                      : pct >= 50
+                                      ? 'text-amber-400'
+                                      : 'text-red-400'
+                                  }`}
+                                >
+                                  {pct}% autón.
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                          {oralRounds > 0 ? (
+                            <>
+                              <div className="font-mono-tabular text-sky-300">
+                                {oralRounds} {oralRounds === 1 ? 'ronda' : 'rondas'}
+                              </div>
+                              {oralPerRound > 0 && (
+                                <div className="text-xs font-mono-tabular text-slate-400 mt-0.5">
+                                  {oralPerRound} preg./r · {oralTotalQ} total
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <span className="font-mono-tabular text-slate-600">—</span>
                           )}
                         </td>
 

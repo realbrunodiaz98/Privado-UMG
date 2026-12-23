@@ -124,6 +124,8 @@ service cloud.firestore {
           'studyHours',
           'soloExercises',
           'guidedExercises',
+          'oralDefenseRounds',
+          'oralQuestionsPerRound',
           'notes',
           'createdAt',
           'updatedAt'
@@ -150,6 +152,16 @@ service cloud.firestore {
         && data.guidedExercises is int
         && data.guidedExercises >= 0
         && data.guidedExercises <= 500
+        && (!('oralDefenseRounds' in data) || (
+          data.oralDefenseRounds is int
+          && data.oralDefenseRounds >= 0
+          && data.oralDefenseRounds <= 100
+        ))
+        && (!('oralQuestionsPerRound' in data) || (
+          data.oralQuestionsPerRound is int
+          && data.oralQuestionsPerRound >= 0
+          && data.oralQuestionsPerRound <= 200
+        ))
         && data.notes is string
         && data.notes.size() <= 2000
         && data.createdAt is timestamp
@@ -264,6 +276,8 @@ service cloud.firestore {
             'studyHours',
             'soloExercises',
             'guidedExercises',
+            'oralDefenseRounds',
+            'oralQuestionsPerRound',
             'notes',
             'updatedAt'
           ])

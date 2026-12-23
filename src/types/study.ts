@@ -130,6 +130,8 @@ export interface StudySessionEntry {
   studyHours: number;
   soloExercises: number;
   guidedExercises: number;
+  oralDefenseRounds?: number;
+  oralQuestionsPerRound?: number;
   notes: string;
   createdAt: string;
   isDemo?: boolean;

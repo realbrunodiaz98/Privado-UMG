@@ -68,6 +68,8 @@ interface StudyFormState {
   studyMinutesInt: string;
   soloExercises: string;
   guidedExercises: string;
+  oralDefenseRounds: string;
+  oralQuestionsPerRound: string;
   notes: string;
 }
 
@@ -95,6 +97,8 @@ function buildInitialStudyState(
       studyMinutesInt: String(minutes),
       soloExercises: String(entry.soloExercises),
       guidedExercises: String(entry.guidedExercises),
+      oralDefenseRounds: String(entry.oralDefenseRounds ?? 0),
+      oralQuestionsPerRound: String(entry.oralQuestionsPerRound ?? 0),
       notes: entry.notes,
     };
   }
@@ -110,6 +114,8 @@ function buildInitialStudyState(
     studyMinutesInt: '0',
     soloExercises: '0',
     guidedExercises: '0',
+    oralDefenseRounds: '0',
+    oralQuestionsPerRound: '0',
     notes: '',
   };
 }
@@ -225,6 +231,15 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
 
   const soloNum = Math.max(0, parseInt(studyForm.soloExercises, 10) || 0);
   const guidedNum = Math.max(0, parseInt(studyForm.guidedExercises, 10) || 0);
+  const oralRoundsNum = Math.max(
+    0,
+    Math.min(100, parseInt(studyForm.oralDefenseRounds, 10) || 0)
+  );
+  const oralQuestionsNum = Math.max(
+    0,
+    Math.min(200, parseInt(studyForm.oralQuestionsPerRound, 10) || 0)
+  );
+  const totalOralQuestions = oralRoundsNum * oralQuestionsNum;
   const totalExercises = soloNum + guidedNum;
   const autonomyPct =
     totalExercises > 0 ? Math.round((soloNum / totalExercises) * 100) : null;
@@ -431,6 +446,8 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
         studyHours,
         soloExercises: soloNum,
         guidedExercises: guidedNum,
+        oralDefenseRounds: oralRoundsNum,
+        oralQuestionsPerRound: oralQuestionsNum,
         notes: studyForm.notes.trim(),
       },
       editingStudy?.id
@@ -1307,6 +1324,73 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
                       </span>
                     </div>
                   )}
+
+                  {/* Defensa oral (rondas y preguntas por ronda lado a lado) */}
+                  <div className="mt-4 pt-4 border-t border-slate-800/60 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label
+                        htmlFor="study-oral-rounds"
+                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                      >
+                        Rondas de defensa oral
+                      </label>
+                      <input
+                        id="study-oral-rounds"
+                        type="number"
+                        step="1"
+                        min="0"
+                        max="100"
+                        value={studyForm.oralDefenseRounds}
+                        onChange={(e) =>
+                          setStudyForm((p) => ({ ...p, oralDefenseRounds: e.target.value }))
+                        }
+                        className="w-full h-10 px-3 rounded-lg bg-[#0B1120] border border-slate-700/90 text-slate-100 text-sm font-mono-tabular focus:outline-none focus:ring-2 focus:ring-sky-400/70 focus:border-sky-400"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="study-oral-questions"
+                        className="block text-xs font-medium text-slate-300 mb-1.5"
+                      >
+                        Preguntas por ronda
+                      </label>
+                      <input
+                        id="study-oral-questions"
+                        type="number"
+                        step="1"
+                        min="0"
+                        max="200"
+                        value={studyForm.oralQuestionsPerRound}
+                        onChange={(e) =>
+                          setStudyForm((p) => ({ ...p, oralQuestionsPerRound: e.target.value }))
+                        }
+                        className="w-full h-10 px-3 rounded-lg bg-[#0B1120] border border-slate-700/90 text-slate-100 text-sm font-mono-tabular focus:outline-none focus:ring-2 focus:ring-sky-400/70 focus:border-sky-400"
+                      />
+                    </div>
+                  </div>
+
+                  {oralRoundsNum > 0 && (
+                    <div className="mt-2.5 text-xs text-slate-400 font-mono-tabular">
+                      Defensa oral:{' '}
+                      <span className="text-sky-300">
+                        {oralRoundsNum} {oralRoundsNum === 1 ? 'ronda' : 'rondas'}
+                      </span>
+                      {oralQuestionsNum > 0 && (
+                        <>
+                          {' × '}
+                          <span className="text-slate-200">
+                            {oralQuestionsNum}{' '}
+                            {oralQuestionsNum === 1 ? 'pregunta' : 'preguntas'}
+                          </span>
+                          {' = '}
+                          <span className="text-emerald-400 font-medium">
+                            {totalOralQuestions} preguntas defendidas
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Notas u obstáculos */}
@@ -1578,6 +1662,21 @@ export const DailyLogForm: React.FC<DailyLogFormProps> = ({
                           <span className="font-mono-tabular text-slate-300">
                             {formatDurationHm(entry.studyHours)}
                           </span>
+                          {(entry.oralDefenseRounds ?? 0) > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono-tabular text-sky-300">
+                                {entry.oralDefenseRounds}{' '}
+                                {entry.oralDefenseRounds === 1 ? 'ronda oral' : 'rondas orales'}
+                                {(entry.oralQuestionsPerRound ?? 0) > 0
+                                  ? ` (${
+                                      (entry.oralDefenseRounds ?? 0) *
+                                      (entry.oralQuestionsPerRound ?? 0)
+                                    } preg.)`
+                                  : ''}
+                              </span>
+                            </>
+                          )}
                         </div>
                         <div className="text-sm font-medium text-slate-200 truncate mt-0.5">
                           {entry.course}
